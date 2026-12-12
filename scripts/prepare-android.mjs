@@ -107,3 +107,11 @@ try {
 }
 
 console.log('android project prepared');
+
+// Play automatic protection requires minSdk >= 24
+const varsPath = join(androidDir, "variables.gradle");
+if (existsSync(varsPath)) {
+  let vars = readFileSync(varsPath, "utf8");
+  vars = vars.replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 24");
+  writeFileSync(varsPath, vars);
+}
