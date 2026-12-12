@@ -1,0 +1,33 @@
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {admin,publicData} from '../worker/operations.js';
+const store=new DatabaseSync(':memory:');
+for(const f of ['operations.sql','forum.sql','auth.sql','budget.sql'])store.exec(readFileSync(new URL('./schema/'+f,import.meta.url),'utf8'));
+store.exec('CREATE TABLE visitors(id TEXT,first INTEGER,last INTEGER,country TEXT,lang TEXT,os TEXT,plan TEXT);CREATE TABLE days(uid TEXT,day TEXT);CREATE TABLE ad_hits(id TEXT,kind TEXT,country TEXT,day TEXT,n INTEGER);');
+function statement(q,args=[]){const p=store.prepare(q);let vs=args.map(x=>x instanceof ArrayBuffer?new Uint8Array(x):x);return {bind:(...a)=>statement(q,a),first:async()=>p.get(...vs),all:async()=>({results:p.all(...vs)}),run:async()=>({meta:p.run(...vs)}),execute:()=>p.columns().length?{results:p.all(...vs)}:{meta:p.run(...vs)}}}
+const db={prepare:statement,async batch(arr){store.exec('BEGIN');try{const r=arr.map(s=>s.execute());store.exec('COMMIT');return r}catch(e){store.exec('ROLLBACK');throw e}}};
+const ctx={db,now:Date.now(),lang:'ja',country:'JP',uid:'tester',baseScenes:[{id:'old',name:'旧背景',phase:'day',url:'/old.jpg'}],json:(j,s=200)=>Response.json(j,{status:s})};
+async function request(path,body=null){const r=await admin(new Request('https://local.test'+path,{method:body?'POST':'GET'}),{},path,body,ctx);return {status:r.status,...await r.json()}}
+const action=(op,section,id,data)=>request('/api/admin/action',{op,section,id,data});
+let s=await request('/api/admin/state');assert.equal(s.status,200,JSON.stringify(s));assert.equal(s.words.length,152);assert.equal(s.plans.length,8);
+let make=await action('save','ads','',{title:'招待旅行',url:'https://example.org',country:'JP',language:'ja',enabled:true});assert.equal(make.ok,true);
+assert.equal((await publicData(ctx)).ads.length,1);assert.equal((await publicData({...ctx,country:'DE'})).ads.length,0);
+assert.equal((await action('save','ads','',{title:'bad',url:'javascript:test'})).status,400);
+assert.equal((await action('remove','backgrounds','old',{})).ok,true);assert.equal((await publicData(ctx)).catalog.length,0);
+let snap=await request('/api/admin/state'),del=snap.audit.find(r=>r.section==='backgrounds');assert.equal((await action('restore','audit',del.id,{})).ok,true);assert.equal((await publicData(ctx)).catalog.length,1);
+const pic='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgQIAqLxheAAAAABJRU5ErkJggg==';
+let up=await action('save','backgrounds','',{name:'テスト',image:pic,enabled:true});assert.equal(up.ok,true,JSON.stringify(up));assert.equal((await action('save','backgrounds','',{name:'duplicate',image:pic})).status,400);
+assert.ok((await publicData(ctx)).catalog.find(r=>r.id===up.id).url.startsWith('/api/image/'));
+assert.equal((await action('test','test','monthly',{})).ok,true);assert.equal((await publicData(ctx)).test.plan,'monthly');assert.deepEqual((await publicData({...ctx,uid:'other'})).test,{});assert.deepEqual((await publicData({...ctx,testAllowed:false})).test,{});
+await action('save','config','emergency',{newPosts:false});assert.equal((await publicData(ctx)).config.posts,false);
+let b=await request('/api/admin/backup');assert.equal(b.format,'hitoiki-admin-2');assert.equal(b.data.media.length,1);
+await action('remove','ads',make.id,{});let restore=await action('restore','backup','',b.data);assert.equal(restore.ok,true,JSON.stringify(restore));assert.equal((await publicData(ctx)).ads.length,1);
+assert.equal((await action('save','words','',{word:'試験語',language:'ja',enabled:true})).ok,true);
+const day=new Date(ctx.now+32400000).toISOString().slice(0,10);
+store.prepare('INSERT INTO visitors VALUES(?,?,?,?,?,?,?)').run('sample',ctx.now,ctx.now,'JP','ja','iOS','free');
+store.prepare('INSERT INTO days VALUES(?,?)').run('sample',day);
+const geo=await request('/api/admin/analytics');assert.equal(geo.status,200,JSON.stringify(geo));assert.equal(geo.countries[0].country,'JP');assert.equal(geo.countries[0].newUsers,1);assert.equal(geo.languages[0].label,'ja');assert.equal(geo.os[0].label,'iOS');assert.equal(geo.trend[0].n,1);
+assert.equal((await request('/api/admin/state')).stats.todayUsers,1);
+let plan=await action('remove','plans','monthly',{});assert.equal(plan.ok,true);assert.ok(!(await publicData(ctx)).plans.some(p=>p.id==='monthly'));
+console.log('Passed owner operations SQLite integration: real counters, affiliate targeting, URL validation, built-in scene tombstone and undo, uploaded image and duplicate, simulated purchase isolation, stop flags, backup/restore, moderation.');

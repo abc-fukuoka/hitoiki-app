@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="site.hitoiki.devicepreview" android:versionCode="5" android:versionName="1.00">
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="36"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+  <application android:label="ひと息貯金・実機試用" android:icon="@drawable/hitoiki" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <provider android:name=".ShareProvider" android:authorities="site.hitoiki.devicepreview.share" android:exported="false" android:grantUriPermissions="true"/>
+    <receiver android:name=".ShareProvider$Choice" android:exported="false"/>
+    <activity android:name=".PreviewActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

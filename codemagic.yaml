@@ -1,0 +1,79 @@
+# Codemagic workflows for ひと息貯金 (Hitoiki)
+# Prerequisites (done by the account owner in Codemagic):
+#  - Connect the Git repository containing this project.
+#  - Add an App Store Connect API key integration named "HitoikiASC"
+#    (App Store Connect > Users and Access > Integrations > App Store Connect API).
+#  - Register bundle ID jp.abc.hitoiki in Apple Developer > Identifiers,
+#    and create the app record in App Store Connect.
+#  - For Android release: upload the upload keystore in Codemagic
+#    (Teams > Code signing identities) as reference "hitoiki_upload".
+
+workflows:
+  ios-testflight:
+    name: iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: HitoikiASC
+    environment:
+      vars:
+        XCODE_WORKSPACE: "native/ios/App/App.xcworkspace"
+        XCODE_SCHEME: "App"
+        BUNDLE_ID: "jp.abc.hitoiki"
+      xcode: 26.0
+      node: 22
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd native
+          npm ci
+      - name: Build web bundle
+        script: |
+          bash scripts/build-bundle.sh
+      - name: Add iOS platform if missing
+        script: |
+          cd native
+          if [ ! -d ios ]; then npx cap add ios; fi
+          bash prepare-ios.sh
+          npx cap sync ios
+      - name: Set up code signing
+        script: |
+          xcode-project use-profiles
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --workspace "$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        beta_groups:
+          - Internal Testers
+
+  android-release:
+    name: Android Release (AAB via manual build)
+    instance_type: linux_x2
+    max_build_duration: 60
+    environment:
+      android_signing:
+        - hitoiki_upload
+      vars:
+        PACKAGE_NAME: "jp.abc.hitoiki"
+      java: 17
+    scripts:
+      - name: Build web bundle
+        script: |
+          bash scripts/build-bundle.sh
+      - name: Build signed APK
+        script: |
+          export KEYSTORE="$CM_KEYSTORE_PATH"
+          export KEY_ALIAS="$CM_KEY_ALIAS"
+          export KEY_PASS="$CM_KEYSTORE_PASSWORD"
+          cd native/android-manual
+          bash build.sh release
+    artifacts:
+      - native/android-manual/build/hitoiki-release.apk

@@ -1,0 +1,23 @@
+{
+  "name": "hitoiki-app",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "sync": "cap sync",
+    "android": "cap run android",
+    "ios": "cap run ios",
+    "prepare:ios": "bash ./prepare-ios.sh"
+  },
+  "dependencies": {
+    "@capacitor/core": "7.6.0",
+    "@capacitor/ios": "7.6.0",
+    "@capacitor/android": "7.6.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor/preferences": "^7.0.0",
+    "@capacitor/share": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.0"
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+native/web/
+native/android/app/build/
+native/android/build/
+native/android/.gradle/
+native/android-manual/build/
+native/ios/
+store/node_modules/
+*.keystore

@@ -1,0 +1,28 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS forum_people(uid TEXT PRIMARY KEY,consent INTEGER NOT NULL DEFAULT 0,until_ms INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS forum_posts(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,parent INTEGER,body TEXT NOT NULL,nick TEXT NOT NULL,lang TEXT NOT NULL,days INTEGER,badge TEXT,image TEXT,created INTEGER NOT NULL,edited INTEGER,signature TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS forum_thread ON forum_posts(parent,id DESC);
+CREATE INDEX IF NOT EXISTS forum_author ON forum_posts(uid,id DESC);
+CREATE TABLE IF NOT EXISTS forum_events(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,created INTEGER NOT NULL,signature TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS forum_recent ON forum_events(uid,created);
+CREATE TABLE IF NOT EXISTS forum_nicks(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,nick TEXT NOT NULL,created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS forum_nick_history ON forum_nicks(uid,id DESC);
+CREATE TABLE IF NOT EXISTS forum_likes(post INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,uid TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(post,uid));
+CREATE TABLE IF NOT EXISTS forum_blocks(uid TEXT NOT NULL,other TEXT NOT NULL,PRIMARY KEY(uid,other));
+CREATE TABLE IF NOT EXISTS forum_reports(id INTEGER PRIMARY KEY AUTOINCREMENT,post INTEGER NOT NULL,uid TEXT NOT NULL,reason TEXT NOT NULL,created INTEGER NOT NULL,resolved INTEGER,note TEXT NOT NULL DEFAULT '',UNIQUE(post,uid));
+CREATE TABLE IF NOT EXISTS forum_contacts(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,type TEXT NOT NULL,body TEXT NOT NULL,created INTEGER NOT NULL,resolved INTEGER,note TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS forum_contact_recent ON forum_contacts(uid,created);
+CREATE TABLE IF NOT EXISTS forum_words(id INTEGER PRIMARY KEY AUTOINCREMENT,lang TEXT NOT NULL,term TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,UNIQUE(lang,term));
+CREATE TABLE IF NOT EXISTS forum_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS forum_post_history AFTER INSERT ON forum_posts BEGIN
+  INSERT INTO forum_events(uid,created,signature) VALUES(NEW.uid,NEW.created,NEW.signature);
+  INSERT INTO forum_nicks(uid,nick,created)
+    SELECT NEW.uid,NEW.nick,NEW.created WHERE COALESCE((SELECT nick FROM forum_nicks WHERE uid=NEW.uid ORDER BY id DESC LIMIT 1),char(0))<>NEW.nick;
+END;
+CREATE TRIGGER IF NOT EXISTS forum_edit_history AFTER UPDATE OF nick ON forum_posts WHEN OLD.nick<>NEW.nick BEGIN
+  INSERT INTO forum_nicks(uid,nick,created)
+    SELECT NEW.uid,NEW.nick,NEW.edited WHERE COALESCE((SELECT nick FROM forum_nicks WHERE uid=NEW.uid ORDER BY id DESC LIMIT 1),char(0))<>NEW.nick;
+END;
+CREATE TRIGGER IF NOT EXISTS forum_promote_replies BEFORE DELETE ON forum_posts BEGIN
+  UPDATE forum_posts SET parent=OLD.parent WHERE parent=OLD.id;
+END;

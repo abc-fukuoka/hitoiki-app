@@ -1,0 +1,96 @@
+import Capacitor
+import Photos
+import UIKit
+
+final class HitoikiBridgeController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(HitoikiMedia())
+    }
+}
+
+@objc(HitoikiMedia)
+final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "HitoikiMedia"
+    let jsName = "HitoikiMedia"
+    let pluginMethods = [
+        CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveImage", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var isAppPage: Bool {
+        guard let url = bridge?.webView?.url else { return false }
+        return url.scheme == "capacitor" || url.host == "localhost"
+    }
+
+    private func image(from value: String) -> UIImage? {
+        let prefix = "data:image/png;base64,"
+        guard value.hasPrefix(prefix), value.utf8.count <= 7_000_000,
+              let data = Data(base64Encoded: String(value.dropFirst(prefix.count))),
+              data.count <= 5_242_880 else { return nil }
+        return UIImage(data: data)
+    }
+
+    @objc func share(_ call: CAPPluginCall) {
+        guard isAppPage else {
+            call.reject("Share sheet unavailable")
+            return
+        }
+        var items: [Any] = []
+        if let text = call.getString("text"), !text.isEmpty {
+            items.append(text)
+        }
+        if let value = call.getString("image"), !value.isEmpty {
+            guard let photo = image(from: value) else {
+                call.reject("Invalid image")
+                return
+            }
+            items.append(photo)
+        }
+        guard !items.isEmpty else {
+            call.reject("Nothing to share")
+            return
+        }
+        let activityItems = items
+        DispatchQueue.main.async { [weak self] in
+            guard let controller = self?.bridge?.viewController,
+                  controller.presentedViewController == nil else {
+                call.reject("Share sheet unavailable")
+                return
+            }
+            let sheet = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = controller.view
+            sheet.popoverPresentationController?.sourceRect = controller.view.bounds
+            sheet.completionWithItemsHandler = { _, completed, _, error in
+                if let error {
+                    call.reject(error.localizedDescription)
+                } else {
+                    call.resolve(["completed": completed])
+                }
+            }
+            controller.present(sheet, animated: true)
+        }
+    }
+
+    @objc func saveImage(_ call: CAPPluginCall) {
+        guard isAppPage else {
+            call.reject("Photo library unavailable")
+            return
+        }
+        guard let value = call.getString("image"), let photo = image(from: value) else {
+            call.reject("Invalid image")
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                call.reject("Photo library permission denied")
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: photo)
+            }, completionHandler: { success, error in
+                if success { call.resolve() }
+                else { call.reject(error?.localizedDescription ?? "Image could not be saved") }
+            })
+        }
+    }
+}
