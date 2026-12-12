@@ -102,3 +102,36 @@ workflows:
           ./gradlew bundleRelease
     artifacts:
       - native/android/app/build/outputs/bundle/release/*.aab
+
+  android-apk:
+    name: Hitoiki Android APK (device test)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - release
+      node: 22
+      java: 21
+    scripts:
+      - name: Install dependencies
+        script: |
+          cd native
+          npm ci
+      - name: Write store config
+        script: |
+          node scripts/write-store-config.mjs
+          perl -i -pe "s/ca-app-pub-3940256099942544~3347511713/$ADMOB_ANDROID_APP_ID/g" native/android/app/src/main/AndroidManifest.xml || true
+      - name: Build web bundle
+        script: bash scripts/build-bundle.sh
+      - name: Prepare Android project
+        script: node scripts/prepare-android.mjs
+      - name: Decode keystore
+        script: |
+          echo "$CM_KEYSTORE_B64" | base64 --decode > /tmp/upload.keystore
+          echo "CM_KEYSTORE_PATH=/tmp/upload.keystore" >> $CM_ENV
+      - name: Build APK
+        script: |
+          cd native/android
+          ./gradlew assembleRelease
+    artifacts:
+      - native/android/app/build/outputs/apk/release/*.apk
