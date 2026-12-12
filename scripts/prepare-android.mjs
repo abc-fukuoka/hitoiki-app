@@ -115,3 +115,11 @@ if (existsSync(varsPath)) {
   vars = vars.replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 24");
   writeFileSync(varsPath, vars);
 }
+
+// Bump versionCode for re-uploads
+const bgPath = join(androidDir, "app", "build.gradle");
+if (existsSync(bgPath)) {
+  let bg = readFileSync(bgPath, "utf8");
+  bg = bg.replace(/versionCode\s+\d+/, "versionCode 2");
+  writeFileSync(bgPath, bg);
+}
