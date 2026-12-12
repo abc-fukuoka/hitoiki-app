@@ -132,7 +132,9 @@
   if(statKey!==key){clockStats=Records.stats(s,now,archiveCache);statKey=key}
   return clockStats
  }
- function eligibleAds(){return []}
+ let affiliateItems=[];try{affiliateItems=JSON.parse(localStorage.getItem('hitoiki.affiliate')||'[]')}catch{}
+ function eligibleAds(){return Array.isArray(affiliateItems)?affiliateItems:[]}
+ async function loadAffiliate(){try{const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});if(!r.ok)return;const j=await r.json();const items=Array.isArray(j)?j:(j.items||[]);affiliateItems=items.filter(a=>a&&a.id&&(a.url||a.affiliateURL));localStorage.setItem('hitoiki.affiliate',JSON.stringify(affiliateItems));if(page==='rewards')render()}catch{}}
  async function changeSettings(patch){
   const oldLang=s.lang,now=Date.now(),next=structuredClone(s);
   for(const k of ['lang','currency','start','flags','pinned','favorites','font'])if(Object.hasOwn(patch,k))next[k]=patch[k];
@@ -225,7 +227,7 @@
   }else{
    try{save()}catch{notify(t('backup'))}
    render();refresh();
-   billingInit();
+   billingInit();loadAffiliate();
    setTimeout(()=>maybeInterstitial('launch'),1200);
   }
  }
