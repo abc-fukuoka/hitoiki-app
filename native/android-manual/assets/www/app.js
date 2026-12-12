@@ -8,7 +8,7 @@
  const basics=sceneNames.flatMap((name,i)=>['morning','day','evening','night'].map(phase=>{const id=String(i+1).padStart(3,'0')+'-'+phase;return {id,phase,name,url:'/scenes/'+id+'.webp'}}));
  let lastRefresh = 0, archiveCache = {}, angelPending = false;
  let autoId='',timePhase='',sceneKey='',smokeLock=0,clockStats,statKey='',achQueue=[];
- const SUPPORT_EMAIL='';
+ const SUPPORT_EMAIL='hitoiki@muse.ai';
  const cap=()=>globalThis.Capacitor?.Plugins||{};
  const paid=()=>true,conf=()=>({catalog:basics,notices:[],board:false,sharing:true,support:false});
  const t=(key,vars)=>HLang.t(s.lang,key,vars);
