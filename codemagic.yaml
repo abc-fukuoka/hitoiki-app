@@ -89,6 +89,10 @@ workflows:
           bash scripts/build-bundle.sh
           cd native
           npx cap sync android
+      - name: Prepare Android project
+        script: |
+          node scripts/prepare-android.mjs
+          cd native && npx cap sync android
       - name: Decode upload keystore
         script: |
           echo "$CM_KEYSTORE_B64" | base64 --decode > /tmp/upload.keystore
