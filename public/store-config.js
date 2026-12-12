@@ -4,7 +4,7 @@
    (billing unavailable). Release builds overwrite this file from build
    environment variables via scripts/write-store-config.mjs. */
 globalThis.HitoikiStoreConfig = {
-  revenueCatApiKey: '',
+  revenueCatApiKey: { android: '', ios: '' },
   entitlementId: 'premium',
   admobProduction: false,
   admob: {

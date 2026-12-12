@@ -7,6 +7,11 @@
 #    and create the app record in App Store Connect.
 #  - For Android release: upload the upload keystore in Codemagic
 #    (Teams > Code signing identities) as reference "hitoiki_upload".
+#  - Set environment variables for release builds (Codemagic > Environment variables):
+#    RC_API_KEY_ANDROID, RC_API_KEY_IOS (RevenueCat public SDK keys),
+#    ADMOB_ANDROID_APP_ID, ADMOB_ANDROID_BANNER, ADMOB_ANDROID_INTERSTITIAL,
+#    ADMOB_IOS_APP_ID, ADMOB_IOS_BANNER, ADMOB_IOS_INTERSTITIAL, ADMOB_PRODUCTION=1.
+#    Without them, builds use AdMob test IDs and billing stays unavailable.
 
 workflows:
   ios-testflight:
@@ -27,6 +32,9 @@ workflows:
         script: |
           cd native
           npm ci
+      - name: Write store config
+        script: |
+          node scripts/write-store-config.mjs
       - name: Build web bundle
         script: |
           bash scripts/build-bundle.sh
@@ -55,7 +63,7 @@ workflows:
           - Internal Testers
 
   android-release:
-    name: Android Release (AAB via manual build)
+    name: Android Release (AAB via Capacitor/Gradle)
     instance_type: linux_x2
     max_build_duration: 60
     environment:
@@ -64,16 +72,26 @@ workflows:
       vars:
         PACKAGE_NAME: "jp.abc.hitoiki"
       java: 17
+      node: 22
     scripts:
-      - name: Build web bundle
+      - name: Install dependencies
+        script: |
+          cd native
+          npm ci
+      - name: Write store config
+        script: |
+          node scripts/write-store-config.mjs
+          if [ -n "$ADMOB_ANDROID_APP_ID" ]; then
+            sed -i "s|ca-app-pub-3940256099942544~3347511713|$ADMOB_ANDROID_APP_ID|" native/android/app/src/main/AndroidManifest.xml
+          fi
+      - name: Build web bundle and sync
         script: |
           bash scripts/build-bundle.sh
-      - name: Build signed APK
+          cd native
+          npx cap sync android
+      - name: Build signed AAB
         script: |
-          export KEYSTORE="$CM_KEYSTORE_PATH"
-          export KEY_ALIAS="$CM_KEY_ALIAS"
-          export KEY_PASS="$CM_KEYSTORE_PASSWORD"
-          cd native/android-manual
-          bash build.sh release
+          cd native/android
+          ./gradlew bundleRelease
     artifacts:
-      - native/android-manual/build/hitoiki-release.apk
+      - native/android/app/build/outputs/bundle/release/*.aab

@@ -26,14 +26,17 @@
  }
  function billing(){
   const rc=cap().Purchases;
-  if(rc&&storeCfg().revenueCatApiKey){
+  const rcKey=(()=>{const k=storeCfg().revenueCatApiKey;if(typeof k==='string')return k;const platform=globalThis.Capacitor?.getPlatform?.()||'android';return k?.[platform]||''})();
+  if(rc&&rcKey){
    const entId=storeCfg().entitlementId||'premium';
    const fromInfo=info=>{const e=info?.entitlements?.active?.[entId];if(!e)return{plan:'free',expiresAt:0};return{plan:String(e.productIdentifier||'').includes('lifetime')?'lifetime':'monthly',expiresAt:e.expirationDate?Date.parse(e.expirationDate)||0:0}};
+   let productCache=null;
+   async function fetchProducts(){const p=storeCfg().products||{};const ids=[p.monthly,p.lifetime,...(p.support||[])].filter(Boolean);const r=await rc.getProducts({productIdentifiers:ids});productCache=r.products||[];return productCache}
    return{
-    async init(){await rc.configure({apiKey:storeCfg().revenueCatApiKey})},
+    async init(){await rc.configure({apiKey:rcKey})},
     async getEntitlement(){const r=await rc.getCustomerInfo();return fromInfo(r.customerInfo)},
-    async getProducts(){const p=storeCfg().products||{};const ids=[p.monthly,p.lifetime,...(p.support||[])].filter(Boolean);const r=await rc.getProducts({productIdentifiers:ids});return(r.products||[]).map(x=>({id:x.identifier,priceText:x.priceString||'',price:x.price,currency:x.currencyCode}))},
-    async purchase(productId){const r=await rc.purchaseProduct({productIdentifier:productId});return fromInfo(r.customerInfo)},
+    async getProducts(){const list=await fetchProducts();return list.map(x=>({id:x.identifier,priceText:x.priceString||'',price:x.price,currency:x.currencyCode}))},
+    async purchase(productId){const list=productCache||await fetchProducts();const product=list.find(x=>x.identifier===productId);if(!product)throw Error('unavailable');const r=await rc.purchaseStoreProduct({product});return fromInfo(r.customerInfo)},
     async restore(){const r=await rc.restorePurchases();return fromInfo(r.customerInfo)}
    }
   }
