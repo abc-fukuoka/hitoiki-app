@@ -407,8 +407,9 @@
       track.setAttribute('role','progressbar');track.setAttribute('aria-label',tr(c,'progress'));track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.append(bar);
       const row=el('div','between');row.append(achieved,pct);details.append(row,track,left);content.append(details);goal.append(content);Object.assign(fields,{achieved,pct,bar,track,left});
     }page.append(balance,goal);
-    if(!capture&&!c.paid){
-      const ads=typeof c.appliedAds==='function'?c.appliedAds():[];
+    if(!capture){
+      let ads=typeof c.appliedAds==='function'?c.appliedAds():[];
+      if(c.paid)ads=Array.isArray(ads)?ads.filter(a=>a&&(a.type==='promo'||String(a.id||'').includes('-promo'))):[];
       if(Array.isArray(ads)&&ads.length){
         const carousel=offersCarousel(c,ads);if(carousel)page.append(carousel);
       }
