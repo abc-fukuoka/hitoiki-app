@@ -67,8 +67,8 @@ workflows:
     instance_type: linux_x2
     max_build_duration: 60
     environment:
-      android_signing:
-        - hitoiki_upload
+      groups:
+        - release
       vars:
         PACKAGE_NAME: "jp.abc.hitoiki"
       java: 17
@@ -89,6 +89,10 @@ workflows:
           bash scripts/build-bundle.sh
           cd native
           npx cap sync android
+      - name: Decode upload keystore
+        script: |
+          echo "$CM_KEYSTORE_B64" | base64 --decode > /tmp/upload.keystore
+          echo "CM_KEYSTORE_PATH=/tmp/upload.keystore" >> $CM_ENV
       - name: Build signed AAB
         script: |
           cd native/android
