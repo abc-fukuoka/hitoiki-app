@@ -207,7 +207,12 @@
       select.onchange=change;load(auto);change();
       const mark=el('label','menuRow',t('favorites'));check.style.marginInlineStart='auto';mark.append(check);
       d.fields.append(field(t('background'),select),preview,mark);
-      d.act('save',()=>d.save({pinned:byId.get(select.value)?.id || '',favorites:[...fav]}));
+      if(!ctx.paid){
+        select.disabled=true;
+        d.fields.append(el('p','',t('paidBackground')));
+        d.act('plan',()=>plan(),'menuRow');
+      }
+      d.act('save',()=>d.save({pinned:ctx.paid?(byId.get(select.value)?.id || ''):'',favorites:[...fav]}));
       if(!favoritesOnly)d.act('favorites',()=>scenery(true),'menuRow');
     }
     function yen(n){
@@ -250,9 +255,82 @@
       }
       d.fields.append(menuRow('contact',contact,'✉'));
     }
+    function planLabel(){
+      if(ctx.plan==='lifetime')return t('lifetime');
+      if(ctx.plan==='monthly')return t('monthly');
+      return t('free');
+    }
+    function plan(){
+      const d=dialog('plan');
+      const cfg=ctx.storeCfg||{};
+      const products=cfg.products||{};
+      const status=el('p','');
+      const dateText=ms=>new Intl.DateTimeFormat(ctx.lang,{dateStyle:'medium'}).format(new Date(ms));
+      function showStatus(){
+        let text=t('currentPlan')+': '+planLabel();
+        if(ctx.plan==='monthly'&&ctx.entitlement?.expiresAt)text+=' · '+t('planUntil',{date:dateText(ctx.entitlement.expiresAt)});
+        status.textContent=text;
+      }
+      showStatus();
+      d.fields.append(status,el('p','',t('planBenefits')));
+      const list=el('div','stack');d.fields.append(list);
+      const fallback={};
+      fallback[products.monthly]=yen(100)+' / '+t('monthly');
+      fallback[products.lifetime]=yen(500)+' · '+t('oneTime');
+      (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000][i]||0)});
+      function priceOf(list,id){const p=(list||[]).find(x=>x.id===id);return p?.priceText||fallback[id]||''}
+      function buyRow(label,id,thanksKey){
+        const row=control('',async()=>{
+          try{
+            await ctx.purchase(id);
+            ctx.notify?.(t(thanksKey));
+            d.close();
+            ctx.rerender?.();
+          }catch(e){
+            const msg=String(e?.message||'');
+            d.message.textContent=/cancel/i.test(msg)?'':(msg==='unavailable'?t('storeUnavailable'):t('purchaseFailed'));
+          }
+        },'menuRow');
+        row.append(el('span','',label),el('small','',priceOf(found,id)+' ›'));
+        return row;
+      }
+      let found=null;
+      function build(){
+        list.replaceChildren();
+        if(ctx.plan!=='lifetime')list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'));
+        if(ctx.plan==='free')list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'));
+        const supportHead=el('h3','',t('support'));list.append(supportHead,el('p','',t('supportText')));
+        for(const id of products.support||[])list.append(buyRow(t('support'),id,'supportThanks'));
+      }
+      build();
+      if(ctx.billingAvailable&&ctx.getProducts){
+        ctx.getProducts().then(list2=>{found=list2;build()}).catch(()=>{});
+      }
+      d.act('restorePurchase',async()=>{
+        try{
+          const e=await ctx.restorePurchases();
+          ctx.notify?.((e&&e.plan!=='free')?t('restoreDone'):t('restoreNone'));
+          d.close();
+          ctx.rerender?.();
+        }catch(e){d.message.textContent=t('storeUnavailable')}
+      },'menuRow');
+      if(ctx.plan==='monthly'){
+        d.act('manageSubscription',()=>{
+          const platform=globalThis.Capacitor?.getPlatform?.();
+          const url=platform==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions';
+          window.open(url,'_blank');
+        },'menuRow');
+      }
+    }
     const locale=group();locale.append(menuRow('language',language,'🌐',names[languages.indexOf(ctx.lang)]),menuRow('currency',currency,'¤',s.currency));
     const record=group();record.append(menuRow('recordSettings',records,'◷'),menuRow('notifications',alerts,'♧'),menuRow('background',()=>scenery(false),'▧'));
+    const planGroup=group();planGroup.append(menuRow('plan',plan,'♛',planLabel()));
     const other=group();other.append(menuRow('accountData',data,'⇅'),menuRow('helpInfo',help,'ⓘ'));
+    if(ctx.adsAvailable&&!ctx.paid){
+      const privacyRow=menuRow('adPrivacy',async()=>{try{await ctx.showAdPrivacyOptions()}catch{}},'🛡');
+      privacyRow.hidden=true;other.append(privacyRow);
+      ctx.adPrivacyRequired?.().then(req=>{privacyRow.hidden=!req}).catch(()=>{});
+    }
   }
   globalThis.Settings = {render,onboard};
 })();

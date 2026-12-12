@@ -13,7 +13,7 @@ function element(){
   setAttribute(){},append(...kids){this.children.push(...kids)},replaceChildren(){this.children=[]},
   showModal(){this.open=true},close(){this.open=false},querySelector(){return element()}};
 }
-async function browser(firstRun=false){
+async function browser(firstRun=false,opts={}){
  const nodes=new Map(),listeners=new Map(),docEvents=new Map(),local=storage();
  const node=k=>{if(!nodes.has(k))nodes.set(k,element());return nodes.get(k)};
  const document={querySelector:node,createElement:element,documentElement:{},body:element(),
@@ -26,13 +26,18 @@ async function browser(firstRun=false){
   fetch:async()=>{throw new Error('offline')},clearTimeout(){},
   setTimeout:(fn,delay)=>{if(delay<500)fn();return 1},setInterval(){},
   crypto:require('node:crypto').webcrypto,TextEncoder,
+  Capacitor:opts.capacitor||undefined,
   Life:{render:(_,page,ctx)=>{app.ctx=ctx;app.page=page},tick(){},share(){},screenshot:async()=>{},rewardScreenshot:async()=>{},celebrateAngel(){}},
   Settings:{onboard:(_,context)=>{app.setup=context},render:(_,ctx)=>{app.settingsCtx=ctx}}
  });
  const sync=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r))};
  function load(name){vm.runInContext(fs.readFileSync(path.join(__dirname,'../public',name),'utf8'),runtime)}
- load('i18n.js');load('records.js');
- if(!firstRun)local.setItem('hitoiki.records.2',vm.runInContext("JSON.stringify(Records.fresh(Date.now(),'ja'))",runtime));
+ load('i18n.js');load('records.js');load('store-config.js');
+ if(!firstRun){
+  const at=Date.now()-(opts.daysAgo||0)*86400000;
+  local.setItem('hitoiki.records.2',vm.runInContext(`JSON.stringify(Records.fresh(${at},'ja'))`,runtime));
+ }
+ if(opts.entitlement)local.setItem('hitoiki.entitlement',JSON.stringify(opts.entitlement));
  load('app.js');await sync();
  return {app,node,local,sync};
 }
@@ -40,8 +45,9 @@ async function browser(firstRun=false){
 test('production app boots offline, records smoking, undo and settings persist',async()=>{
  const a=await browser(), key='hitoiki.records.2';
  assert.equal(a.app.page,'home');
- assert.equal(a.app.ctx.paid,true,'scenery unlocked in free v1');
- assert.equal(a.node('.adBanner').hidden,true,'no ads in v1');
+ assert.equal(a.app.ctx.paid,false,'free by default without billing');
+ assert.equal(a.app.ctx.plan,'free');
+ assert.equal(a.node('.adBanner').hidden,true,'no banner without native ads');
  a.app.ctx.smoke();await a.sync();
  assert.equal(a.app.ctx.stats.total,1);
  assert.equal(JSON.parse(a.local.getItem(key)).smokes.length,1);
@@ -72,6 +78,61 @@ test('reset clears records and starts fresh',async()=>{
  await a.app.ctx.reset();await a.sync();
  assert(a.app.setup,'reset returns to onboarding');
  assert.equal(JSON.parse(a.local.getItem('hitoiki.records.2')).smokes.length,0);
+});
+
+test('entitlement cache gates paid features',async()=>{
+ const life=await browser(false,{entitlement:{plan:'lifetime',expiresAt:0}});
+ assert.equal(life.app.ctx.paid,true,'lifetime is paid');
+ assert.equal(life.app.ctx.plan,'lifetime');
+ const active=await browser(false,{entitlement:{plan:'monthly',expiresAt:Date.now()+86400000}});
+ assert.equal(active.app.ctx.paid,true,'active monthly is paid');
+ const expired=await browser(false,{entitlement:{plan:'monthly',expiresAt:Date.now()-1000}});
+ assert.equal(expired.app.ctx.paid,false,'expired monthly is free');
+ assert.equal(expired.app.ctx.plan,'free');
+});
+
+test('purchase and restore update entitlement through native billing',async()=>{
+ let state={plan:'free',expiresAt:0};
+ const capacitor={Plugins:{HitoikiBilling:{
+  getEntitlement:async()=>state,
+  getProducts:async()=>[{id:'hitoiki_monthly_100',priceText:'¥100'},{id:'hitoiki_lifetime_500',priceText:'¥500'}],
+  purchase:async(productId)=>{state=productId.includes('lifetime')?{plan:'lifetime',expiresAt:0}:{plan:'monthly',expiresAt:Date.now()+30*86400000};return state},
+  restore:async()=>state
+ }}};
+ const a=await browser(false,{capacitor});
+ assert.equal(a.app.ctx.billingAvailable,true);
+ const products=await a.app.ctx.getProducts();
+ assert.equal(products.length,2);
+ await a.app.ctx.purchase('hitoiki_lifetime_500');await a.sync();
+ assert.equal(a.app.ctx.paid,true,'paid after purchase');
+ assert.equal(JSON.parse(a.local.getItem('hitoiki.entitlement')).plan,'lifetime');
+ const restored=await a.app.ctx.restorePurchases();
+ assert.equal(restored.plan,'lifetime');
+});
+
+test('ad policy: banner from day 1, interstitials from day 8 with cap and interval',async()=>{
+ let shown=0,bannerShown=0;
+ const capacitor={Plugins:{HitoikiAds:{
+  init:async()=>{},
+  showBanner:async()=>{bannerShown++},
+  hideBanner:async()=>{},
+  showInterstitial:async()=>{shown++;return true},
+  showPrivacyOptions:async()=>{},
+  privacyOptionsRequired:async()=>false
+ }}};
+ const day1=await browser(false,{capacitor,daysAgo:0});
+ assert.equal(day1.app.ctx._ad.eligible('banner'),true,'banner eligible on day 1');
+ assert.equal(day1.app.ctx._ad.eligible('launch'),false,'no launch ad on day 1');
+ assert.equal(day1.node('.adBanner').hidden,false,'banner area visible');
+ const day8=await browser(false,{capacitor,daysAgo:8});
+ assert.equal(day8.app.ctx._ad.eligible('launch'),true,'launch ad eligible on day 8');
+ await day8.app.ctx._ad.maybe('launch');
+ assert.equal(shown,1,'interstitial shown once');
+ await day8.app.ctx._ad.maybe('launch');
+ assert.equal(shown,1,'interval blocks second interstitial');
+ const paidUser=await browser(false,{capacitor,daysAgo:8,entitlement:{plan:'lifetime',expiresAt:0}});
+ assert.equal(paidUser.app.ctx._ad.eligible('banner'),false,'no ads for paid users');
+ assert.equal(paidUser.node('.adBanner').hidden,true);
 });
 
 test('first-run setup saves baseline only on completion',async()=>{

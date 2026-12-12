@@ -10,7 +10,80 @@
  let autoId='',timePhase='',sceneKey='',smokeLock=0,clockStats,statKey='',achQueue=[];
  const SUPPORT_EMAIL='hitoiki@muse.ai';
  const cap=()=>globalThis.Capacitor?.Plugins||{};
- const paid=()=>true,conf=()=>({catalog:basics,notices:[],board:false,sharing:true,support:false});
+ const conf=()=>({catalog:basics,notices:[],board:false,sharing:true,support:true});
+ const EK='hitoiki.entitlement';
+ const storeCfg=()=>globalThis.HitoikiStoreConfig||{};
+ let entitlement=(()=>{const e=read(EK,null);return e&&['monthly','lifetime'].includes(e.plan)?{plan:e.plan,expiresAt:Number(e.expiresAt)||0}:{plan:'free',expiresAt:0}})();
+ const paid=()=>entitlement.plan==='lifetime'||(entitlement.plan==='monthly'&&entitlement.expiresAt>Date.now());
+ const planOf=()=>paid()?entitlement.plan:'free';
+ function setEntitlement(next){
+  const clean={plan:['monthly','lifetime'].includes(next?.plan)?next.plan:'free',expiresAt:Number(next?.expiresAt)||0};
+  const changed=clean.plan!==entitlement.plan||clean.expiresAt!==entitlement.expiresAt;
+  entitlement=clean;
+  try{localStorage.setItem(EK,JSON.stringify(clean))}catch{}
+  try{cap().Preferences?.set({key:EK,value:JSON.stringify(clean)})}catch{}
+  if(changed&&!needsSetup)render();
+ }
+ function billing(){
+  const rc=cap().Purchases;
+  if(rc&&storeCfg().revenueCatApiKey){
+   const entId=storeCfg().entitlementId||'premium';
+   const fromInfo=info=>{const e=info?.entitlements?.active?.[entId];if(!e)return{plan:'free',expiresAt:0};return{plan:String(e.productIdentifier||'').includes('lifetime')?'lifetime':'monthly',expiresAt:e.expirationDate?Date.parse(e.expirationDate)||0:0}};
+   return{
+    async init(){await rc.configure({apiKey:storeCfg().revenueCatApiKey})},
+    async getEntitlement(){const r=await rc.getCustomerInfo();return fromInfo(r.customerInfo)},
+    async getProducts(){const p=storeCfg().products||{};const ids=[p.monthly,p.lifetime,...(p.support||[])].filter(Boolean);const r=await rc.getProducts({productIdentifiers:ids});return(r.products||[]).map(x=>({id:x.identifier,priceText:x.priceString||'',price:x.price,currency:x.currencyCode}))},
+    async purchase(productId){const r=await rc.purchaseProduct({productIdentifier:productId});return fromInfo(r.customerInfo)},
+    async restore(){const r=await rc.restorePurchases();return fromInfo(r.customerInfo)}
+   }
+  }
+  return cap().HitoikiBilling||null;
+ }
+ let billingReady=null;
+ function billingInit(){if(!billingReady){const b=billing();billingReady=b?(async()=>{try{await b.init?.();setEntitlement(await b.getEntitlement())}catch{}})():Promise.resolve()}return billingReady}
+ async function getProducts(){const b=billing();if(!b)return null;await billingInit();try{return await b.getProducts()}catch{return null}}
+ async function purchase(productId){const b=billing();if(!b)throw Error('unavailable');await billingInit();const e=await b.purchase(productId);setEntitlement(e);return e}
+ async function restorePurchases(){const b=billing();if(!b)throw Error('unavailable');await billingInit();const e=await b.restore();setEntitlement(e);return e}
+ const ADCFG={bannerDay:1,launchDay:8,returnDay:8,minIntervalMinutes:120,dailyCap:2};
+ let adsReady=null,shareReturnPending=false,shareReturnAt=0;
+ function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
+ function adsPlugin(){
+  const admob=cap().AdMob;
+  if(admob){
+   const platform=globalThis.Capacitor?.getPlatform?.()||'android';
+   const ids=(storeCfg().admob||{})[platform]||(storeCfg().admob||{}).android||{};
+   return{
+    async init(){
+     await admob.initialize({initializeForTesting:!storeCfg().admobProduction});
+     try{const info=await admob.requestConsentInfo();if(info?.isConsentFormAvailable&&info.status==='REQUIRED')await admob.showConsentForm()}catch{}
+    },
+    async showBanner(){await admob.showBanner({adId:ids.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:safeAreaBottom()})},
+    async hideBanner(){try{await admob.removeBanner()}catch{try{await admob.hideBanner()}catch{}}},
+    async showInterstitial(){await admob.prepareInterstitial({adId:ids.interstitial});await admob.showInterstitial();return true},
+    async showPrivacyOptions(){await admob.showPrivacyOptionsForm()},
+    async privacyOptionsRequired(){try{const info=await admob.requestConsentInfo();return info?.privacyOptionsRequirementStatus==='REQUIRED'}catch{return false}}
+   }
+  }
+  return cap().HitoikiAds||null;
+ }
+ function adsInit(){if(!adsReady){const a=adsPlugin();adsReady=a?(async()=>{try{await a.init()}catch{}})():Promise.resolve()}return adsReady}
+ function adDay(){const cal=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());return 1+Math.floor((cal(new Date())-cal(new Date(s.first)))/Records.DAY)}
+ function adEligible(kind){if(needsSetup||paid()||!adsPlugin())return false;const day=adDay();return kind==='banner'?day>=ADCFG.bannerDay:kind==='launch'?day>=ADCFG.launchDay:day>=ADCFG.returnDay}
+ async function maybeInterstitial(kind){
+  if(!adEligible(kind)||sheet.open||document.hidden)return;
+  const now=Date.now(),day=new Date(now).toLocaleDateString('en-CA'),a=read(A,{});
+  if(now-(a.last||0)<60000*ADCFG.minIntervalMinutes||(day===a.day?a.n:0)>=ADCFG.dailyCap)return;
+  const ads=adsPlugin();if(!ads)return;
+  try{await adsInit();const shown=await ads.showInterstitial(kind);if(shown)localStorage.setItem(A,JSON.stringify({last:now,day,n:(a.day===day?a.n:0)+1}))}catch{}
+ }
+ function updateBanner(){
+  const el=$('.adBanner');if(!el)return;
+  const show=adEligible('banner');
+  el.hidden=!show;el.textContent=show?t('banner'):'';
+  const ads=adsPlugin();if(!ads)return;
+  if(show)adsInit().then(()=>ads.showBanner()).catch(()=>{});
+  else ads.hideBanner().catch(()=>{});
+ }
  const t=(key,vars)=>HLang.t(s.lang,key,vars);
  const money=v=>new Intl.NumberFormat(s.lang,{style:'currency',currency:s.currency,maximumFractionDigits:s.currency==='JPY'?0:2}).format(v||0);
  function notify(txt){const a=$('#toast');a.textContent=txt;a.hidden=false;clearTimeout(messageTimer);messageTimer=setTimeout(()=>a.hidden=true,3500)}
@@ -106,9 +179,8 @@
     return action()
   }).catch(()=>notify(t('backup')))
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:true,plan:'free',setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke),undo:()=>lockedRecord(undo),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL}}
- function adEligible(){return false}
- function afterShare(){}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke),undo:()=>lockedRecord(undo),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,adsAvailable:!!adsPlugin(),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
  function render(){
@@ -120,7 +192,7 @@
   $('.title').textContent=t(page==='home'?'appName':page==='board'?'boardTitle':page);
   $('#brand').style.visibility=page==='home'?'visible':'hidden';const b=$('#share');b.style.visibility=page==='home'&&conf().sharing!==false&&conf().share!==false?'visible':'hidden';b.innerHTML=ico('share');b.setAttribute('aria-label',t('share'));b.onclick=()=>Life.share(context());
   const nav=$('.bottomNav');nav.replaceChildren();for(const k of ['home','rewards','settings']){const btn=document.createElement('button');btn.innerHTML=ico(k);const label=document.createElement('span');label.textContent=t(k);btn.append(label);if(page===k)btn.setAttribute('aria-current','page');btn.onclick=()=>{if(page!==k){page=k;render();if(k==='rewards'||Date.now()-lastRefresh>60000)refresh()}};nav.append(btn)}
-  const ad=$('.adBanner');ad.hidden=!adEligible('banner');ad.textContent=t('banner');
+  updateBanner();
   if(page==='home'||page==='rewards')Life.render(main,page,ctx);else Settings.render(main,ctx);
   sceneKey=ctx.sceneURL;
  }
@@ -128,7 +200,8 @@
  window.addEventListener('storage',e=>{if(e.key===K&&e.newValue){try{s=Records.validated(JSON.parse(e.newValue),Date.now(),langs);statKey='';render()}catch{}}});
  document.addEventListener('visibilitychange',()=>{
   if(document.hidden)return;
-  tick();if(Date.now()-lastRefresh>2000)refresh()
+  tick();if(Date.now()-lastRefresh>2000)refresh();
+  if(shareReturnPending&&Date.now()-shareReturnAt>3000){shareReturnPending=false;setTimeout(()=>maybeInterstitial('return'),400)}
  });
  window.addEventListener('online',refresh);
  function showSetup(){
@@ -141,11 +214,14 @@
  }
  async function boot(){
   if(!saved){try{const pref=await cap().Preferences?.get({key:K});if(pref?.value){const restored=Records.validated(JSON.parse(pref.value),Date.now(),langs);s=restored;needsSetup=false;localStorage.setItem(K,JSON.stringify(restored))}}catch{}}
+  if(!read(EK,null)){try{const pref=await cap().Preferences?.get({key:EK});if(pref?.value)setEntitlement(JSON.parse(pref.value))}catch{}}
   if(needsSetup){
    showSetup();
   }else{
    try{save()}catch{notify(t('backup'))}
    render();refresh();
+   billingInit();
+   setTimeout(()=>maybeInterstitial('launch'),1200);
   }
  }
  boot();

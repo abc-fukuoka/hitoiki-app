@@ -35,7 +35,20 @@ await page.addInitScript(() => {
     requestNotifyPermission: () => { window.__calls.push(['requestNotifyPermission']); return 'granted'; },
     notify: (t, b) => { window.__calls.push(['notify', t, b]); },
     writeCacheFile: (name, data) => { window.__calls.push(['writeCacheFile', name, data.length]); return JSON.stringify({ uri: 'content://jp.abc.hitoiki.share/files/' + name }); },
-    shareFiles: (uri, text) => { window.__calls.push(['shareFiles', uri]); }
+    shareFiles: (uri, text) => { window.__calls.push(['shareFiles', uri]); },
+    billingEntitlement: () => JSON.stringify(window.__entitlement || { plan: 'free', expiresAt: 0 }),
+    billingProducts: () => JSON.stringify([{ id: 'hitoiki_monthly_100', priceText: '¥100' }, { id: 'hitoiki_lifetime_500', priceText: '¥500' }]),
+    billingPurchase: id => {
+      window.__calls.push(['billingPurchase', id]);
+      window.__entitlement = id.includes('lifetime') ? { plan: 'lifetime', expiresAt: 0 } : { plan: 'monthly', expiresAt: Date.now() + 30 * 86400000 };
+      setTimeout(() => window.__hitoikiPurchase?.resolve(window.__entitlement), 50);
+    },
+    adsInit: () => { window.__calls.push(['adsInit']); },
+    adsShowBanner: () => { window.__calls.push(['adsShowBanner']); },
+    adsHideBanner: () => { window.__calls.push(['adsHideBanner']); },
+    adsShowInterstitial: () => { window.__calls.push(['adsShowInterstitial']); setTimeout(() => window.__hitoikiAd?.(true), 50); },
+    adsShowPrivacyOptions: () => { window.__calls.push(['adsShowPrivacyOptions']); },
+    adsPrivacyRequired: () => 'false'
   };
   window.__prefs = prefs;
 });
@@ -98,6 +111,24 @@ await page.locator('dialog[open] button').filter({ hasText: /^保存$/ }).first(
 await page.waitForTimeout(600);
 calls = await page.evaluate(() => window.__calls.map(c => c[0]));
 check('requestNotifyPermission called', calls.includes('requestNotifyPermission'));
+
+// billing purchase via bridge unlocks paid plan
+await page.reload();
+await page.waitForTimeout(1500);
+calls = await page.evaluate(() => window.__calls.map(c => c[0]));
+check('adsShowBanner called for free user', calls.includes('adsShowBanner'));
+await page.click('.bottomNav button:nth-child(3)');
+await page.waitForTimeout(800);
+await page.locator('button', { hasText: '有料プラン' }).first().click();
+await page.waitForTimeout(600);
+await page.locator('dialog[open] button', { hasText: '買い切り版' }).first().click();
+await page.waitForTimeout(800);
+calls = await page.evaluate(() => window.__calls.map(c => c[0]));
+check('billingPurchase called via bridge', calls.includes('billingPurchase'));
+const ent = await page.evaluate(() => JSON.parse(localStorage.getItem('hitoiki.entitlement') || '{}'));
+check('entitlement stored after purchase', ent.plan === 'lifetime');
+const bannerHidden = await page.evaluate(() => document.querySelector('.adBanner').hidden);
+check('banner hidden for paid user', bannerHidden === true);
 
 await browser.close();
 server.close();

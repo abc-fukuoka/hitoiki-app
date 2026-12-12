@@ -55,12 +55,29 @@ await page.locator('dialog[open] button').filter({ hasText: /^(保存|Save)$/ })
 await page.waitForTimeout(600);
 check('goal name shows on rewards', (await page.locator('body').innerText()).includes('温泉旅行'));
 
-// --- scenery pin ---
+// --- scenery pin (paid feature) ---
+await page.click('.bottomNav button:nth-child(3)');
+await page.waitForTimeout(500);
+await page.locator('button', { hasText: '背景画像' }).first().click();
+await page.waitForTimeout(800);
+check('free plan cannot pin scenery', await page.locator('dialog[open] select').first().isDisabled());
+check('paid background note shows', (await page.locator('dialog[open]').innerText()).includes('有料プランで背景を選択できます'));
+await page.locator('dialog[open] button', { hasText: '有料プラン' }).first().click();
+await page.waitForTimeout(600);
+const planText = await page.locator('dialog[open]').innerText();
+check('plan dialog lists lifetime and monthly', planText.includes('買い切り版') && planText.includes('月額版'));
+check('plan dialog lists support', planText.includes('アプリの運営を支援する'));
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+await page.evaluate(() => localStorage.setItem('hitoiki.entitlement', JSON.stringify({ plan: 'lifetime', expiresAt: 0 })));
+await page.reload();
+await page.waitForTimeout(700);
 await page.click('.bottomNav button:nth-child(3)');
 await page.waitForTimeout(500);
 await page.locator('button', { hasText: '背景画像' }).first().click();
 await page.waitForTimeout(800);
 const sceneSelect = page.locator('dialog[open] select').first();
+check('paid plan can pin scenery', !(await sceneSelect.isDisabled()));
 await sceneSelect.selectOption({ index: 1 });
 await page.locator('dialog[open] button').filter({ hasText: /^(保存|Save)$/ }).first().click();
 await page.waitForTimeout(500);
