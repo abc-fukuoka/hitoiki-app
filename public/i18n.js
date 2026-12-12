@@ -464,6 +464,7 @@
   "Zielfoto (optional)",
   "Foto da meta (opcional)"
  ],
+ "ownPhoto": ["自分の写真を背景にする","Use your own photo as background","내 사진을 배경으로 사용","用自己的照片做背景","用自己的照片做背景","ใช้รูปของคุณเป็นพื้นหลัง","Dùng ảnh của bạn làm nền","Gunakan foto Anda sebagai latar","Usa tu foto como fondo","Utilisez votre photo comme fond","Eigenes Foto als Hintergrund","Use sua foto como fundo"],
  "removePhoto": [
   "写真を外す",
   "Remove photo",

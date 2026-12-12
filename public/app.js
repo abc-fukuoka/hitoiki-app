@@ -122,6 +122,7 @@
  async function refresh(){lastRefresh=Date.now();opened=true;render()}
  function scene(){
   const c=conf().catalog,h=new Date().getHours(),phase=h<5||h>=19?'night':h<10?'morning':h<16?'day':'evening';
+  if(paid()&&s.pinned==='custom'&&s.pinnedPhoto)return s.pinnedPhoto;
   const pinned=paid()&&c.find(x=>x.id===s.pinned);
   if(pinned)return pinned.url;
   if(phase!==timePhase||!c.some(x=>x.id===autoId)){const pool=c.filter(x=>x.phase===phase);const list=pool.length?pool:c;autoId=list[Math.floor(Math.random()*list.length)]?.id;timePhase=phase}
@@ -137,7 +138,7 @@
  async function loadAffiliate(){try{const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});if(!r.ok)return;const j=await r.json();const items=Array.isArray(j)?j:(j.items||[]);affiliateItems=items.filter(a=>a&&a.id&&(a.url||a.affiliateURL));localStorage.setItem('hitoiki.affiliate',JSON.stringify(affiliateItems));if(page==='rewards')render()}catch{}}
  async function changeSettings(patch){
   const oldLang=s.lang,now=Date.now(),next=structuredClone(s);
-  for(const k of ['lang','currency','start','flags','pinned','favorites','font'])if(Object.hasOwn(patch,k))next[k]=patch[k];
+  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','favorites','font'])if(Object.hasOwn(patch,k))next[k]=patch[k];
   if(patch.rate){
    const firstEntry=Object.hasOwn(patch,'start')&&next.start<s.first&&s.rates.length===1&&s.start===s.first&&!s.smokes.length;
    if(firstEntry)next.rates=[{...patch.rate,at:next.start}];

@@ -15,7 +15,7 @@ const Records=(()=>{
     const [value,unit]=early[key]||(months%12===0?[months/12,'year']:[months,'month']);
     return new Intl.NumberFormat(lang,{style:'unit',unit,unitDisplay:'long'}).format(value);
   }
-  function fresh(now,lang){return {schema:2,start:now,first:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,font:'normal'}}
+  function fresh(now,lang){return {schema:2,start:now,first:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',font:'normal'}}
   function threshold(at,index){
     if(index<weeks.length)return at+weeks[index]*DAY;
     const key=milestones[index],months=key==='1y'?12:parseInt(key,10);
@@ -120,6 +120,7 @@ const Records=(()=>{
     const base=fresh(s.start,s.lang);
     for(const k of Object.keys(base))if(Object.hasOwn(s,k))base[k]=s[k];
     if(typeof base.pinned!=='string')base.pinned=null;
+    if(typeof base.pinnedPhoto!=='string'||!/^data:image\/(?:jpeg|webp|png);base64,[a-z0-9+/=]+$/i.test(base.pinnedPhoto)||base.pinnedPhoto.length>=2200000)base.pinnedPhoto='';
     return base
   }
   function migrate(old,now,lang){const s=fresh(now,lang);if(old?.v===1&&old.demo!==true&&Number.isFinite(old.start)&&old.rates?.length){s.start=old.start;s.rates=old.rates;s.smokes=[...new Set(old.smokes||[])].sort((a,b)=>a-b);const g=old.goals?.find(x=>x.at==null);if(g)s.goal={name:g.name,amount:g.cost,photo:''}}return s}
