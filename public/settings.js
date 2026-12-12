@@ -297,10 +297,20 @@
       let found=null;
       function build(){
         list.replaceChildren();
-        if(ctx.plan!=='lifetime')list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'));
         if(ctx.plan==='free')list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'));
-        const supportHead=el('h3','',t('support'));list.append(supportHead,el('p','',t('supportText')));
-        for(const id of products.support||[])list.append(buyRow(t('support'),id,'supportThanks'));
+        if(ctx.plan!=='lifetime')list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'));
+        const supportIds=(products.support||[]).filter((id,i)=>[0,2,3].includes(i));
+        if(supportIds.length){
+          list.append(el('p','',t('supportText')));
+          const row=el('div','');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+          for(const id of supportIds){
+            const b=el('button','soft',priceOf(found,id));
+            b.type='button';b.style.flex='1';
+            b.onclick=async()=>{try{await ctx.purchase(id);ctx.notify?.(t('supportThanks'));d.close();ctx.rerender?.()}catch(e){const msg=String(e?.message||'');d.message.textContent=/cancel/i.test(msg)?'':(msg==='unavailable'?t('storeUnavailable'):t('purchaseFailed'))}};
+            row.append(b);
+          }
+          list.append(row);
+        }
       }
       build();
       if(ctx.billingAvailable&&ctx.getProducts){
