@@ -11,8 +11,9 @@ const androidDir = join(nativeDir, 'android');
 const appDir = join(androidDir, 'app');
 const javaDir = join(appDir, 'src/main/java/jp/abc/hitoiki');
 
-if (!existsSync(androidDir)) {
-  console.log('android project missing; running cap add android');
+if (!existsSync(join(androidDir, 'gradlew'))) {
+  console.log('android project missing or incomplete; running cap add android');
+  execSync('rm -rf android', { cwd: nativeDir, stdio: 'inherit' });
   execSync('npx cap add android', { cwd: nativeDir, stdio: 'inherit' });
 }
 
