@@ -71,7 +71,7 @@ workflows:
         - release
       vars:
         PACKAGE_NAME: "jp.abc.hitoiki"
-      java: 17
+      java: 21
       node: 22
     scripts:
       - name: Install dependencies
