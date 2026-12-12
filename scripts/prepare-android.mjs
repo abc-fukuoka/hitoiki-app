@@ -113,6 +113,8 @@ const varsPath = join(androidDir, "variables.gradle");
 if (existsSync(varsPath)) {
   let vars = readFileSync(varsPath, "utf8");
   vars = vars.replace(/minSdkVersion\s*=\s*\d+/, "minSdkVersion = 24");
+  vars = vars.replace(/compileSdkVersion\s*=\s*\d+/, "compileSdkVersion = 36");
+  vars = vars.replace(/targetSdkVersion\s*=\s*\d+/, "targetSdkVersion = 36");
   writeFileSync(varsPath, vars);
 }
 
@@ -120,6 +122,6 @@ if (existsSync(varsPath)) {
 const bgPath = join(androidDir, "app", "build.gradle");
 if (existsSync(bgPath)) {
   let bg = readFileSync(bgPath, "utf8");
-  bg = bg.replace(/versionCode\s+\d+/, "versionCode 2");
+  bg = bg.replace(/versionCode\s+\d+/, "versionCode 3");
   writeFileSync(bgPath, bg);
 }
