@@ -110,7 +110,7 @@ test('purchase and restore update entitlement through native billing',async()=>{
  assert.equal(restored.plan,'lifetime');
 });
 
-test('ad policy: banner from day 1, interstitials from day 8 with cap and interval',async()=>{
+test('ad policy: banner and interstitials from day 1, short interval guard',async()=>{
  let shown=0,bannerShown=0;
  const capacitor={Plugins:{HitoikiAds:{
   init:async()=>{},
@@ -122,14 +122,12 @@ test('ad policy: banner from day 1, interstitials from day 8 with cap and interv
  }}};
  const day1=await browser(false,{capacitor,daysAgo:0});
  assert.equal(day1.app.ctx._ad.eligible('banner'),true,'banner eligible on day 1');
- assert.equal(day1.app.ctx._ad.eligible('launch'),false,'no launch ad on day 1');
+ assert.equal(day1.app.ctx._ad.eligible('launch'),true,'launch ad eligible on day 1');
  assert.equal(day1.node('.adBanner').hidden,false,'banner area visible');
- const day8=await browser(false,{capacitor,daysAgo:8});
- assert.equal(day8.app.ctx._ad.eligible('launch'),true,'launch ad eligible on day 8');
- await day8.app.ctx._ad.maybe('launch');
- assert.equal(shown,1,'interstitial shown once');
- await day8.app.ctx._ad.maybe('launch');
- assert.equal(shown,1,'interval blocks second interstitial');
+ await day1.app.ctx._ad.maybe('launch');
+ assert.equal(shown,1,'interstitial shown on open');
+ await day1.app.ctx._ad.maybe('launch');
+ assert.equal(shown,1,'short interval blocks immediate repeat');
  const paidUser=await browser(false,{capacitor,daysAgo:8,entitlement:{plan:'lifetime',expiresAt:0}});
  assert.equal(paidUser.app.ctx._ad.eligible('banner'),false,'no ads for paid users');
  assert.equal(paidUser.node('.adBanner').hidden,true);

@@ -47,7 +47,7 @@
  async function getProducts(){const b=billing();if(!b)return null;await billingInit();try{return await b.getProducts()}catch{return null}}
  async function purchase(productId){const b=billing();if(!b)throw Error('unavailable');await billingInit();const e=await b.purchase(productId);setEntitlement(e);return e}
  async function restorePurchases(){const b=billing();if(!b)throw Error('unavailable');await billingInit();const e=await b.restore();setEntitlement(e);return e}
- const ADCFG={bannerDay:1,launchDay:8,returnDay:8,minIntervalMinutes:120,dailyCap:2};
+ const ADCFG={bannerDay:1,launchDay:1,returnDay:1,minIntervalMinutes:1,dailyCap:999};
  let adsReady=null,shareReturnPending=false,shareReturnAt=0;
  function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
  function adsPlugin(){
@@ -201,10 +201,12 @@
  }
  function tick(){if(needsSetup||document.hidden)return;checkpoint();const ctx=context();if(sceneKey!==ctx.sceneURL&&page==='home')render();else if(page==='home'||page==='rewards')Life.tick(ctx);const today=new Date().toDateString();if(dayCheck&&today!==dayCheck)refresh();dayCheck=today}
  window.addEventListener('storage',e=>{if(e.key===K&&e.newValue){try{s=Records.validated(JSON.parse(e.newValue),Date.now(),langs);statKey='';render()}catch{}}});
+ let hiddenAt=0;
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden)return;
+  if(document.hidden){hiddenAt=Date.now();return}
   tick();if(Date.now()-lastRefresh>2000)refresh();
   if(shareReturnPending&&Date.now()-shareReturnAt>3000){shareReturnPending=false;setTimeout(()=>maybeInterstitial('return'),400)}
+  else if(hiddenAt&&Date.now()-hiddenAt>10000)setTimeout(()=>maybeInterstitial('launch'),400);
  });
  window.addEventListener('online',refresh);
  function showSetup(){
