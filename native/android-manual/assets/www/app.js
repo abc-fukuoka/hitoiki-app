@@ -97,7 +97,7 @@
  async function sha(data){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))),n=>n.toString(16).padStart(2,'0')).join('')}
  async function backup(){checkpoint();const payload=JSON.stringify(s),data=JSON.stringify({format:'hitoiki-local-2',checksum:await sha(payload),payload}),name='hitoiki-'+new Date().toISOString().slice(0,10)+'.json';const fs=cap().Filesystem,sh=cap().Share;if(fs&&sh){try{const written=await fs.writeFile({path:name,data,directory:'CACHE',encoding:'utf8'});await sh.share({title:t('backup'),files:[written.uri]});return}catch{}}const file=new Blob([data],{type:'application/json'}),url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
  async function restore(file){if(file.size>5000000)throw Error(t('restore'));const b=JSON.parse(await file.text());if(b.format!=='hitoiki-local-2'||typeof b.payload!=='string'||b.checksum!==await sha(b.payload))throw Error(t('restore'));const next=Records.validated(JSON.parse(b.payload),Date.now(),langs);next.first=Math.min(next.first,s.first);s=next;save();render();await refresh()}
- async function reset(){for(const key of [K,A,cache,'hitoiki-trial-v1','hitoiki-landscape-v1','hitoiki.auto-update','hitoiki.installed-edition'])localStorage.removeItem(key);for(const key of Object.keys(localStorage))if(/^(hb-|hitoiki[._-](board|nickname|translation|consent|community))/i.test(key))localStorage.removeItem(key);try{await cap().Preferences?.remove({key:K})}catch{}s=Records.fresh(Date.now(),detect());save();render()}
+ async function reset(){for(const key of [K,A,cache,'hitoiki-trial-v1','hitoiki-landscape-v1','hitoiki.auto-update','hitoiki.installed-edition'])localStorage.removeItem(key);for(const key of Object.keys(localStorage))if(/^(hb-|hitoiki[._-](board|nickname|translation|consent|community))/i.test(key))localStorage.removeItem(key);try{await cap().Preferences?.remove({key:K})}catch{}s=Records.fresh(Date.now(),detect());needsSetup=true;statKey='';archiveCache={};save();showSetup()}
  function lockedRecord(action){
   if(!navigator.locks)return action();
   return navigator.locks.request(K,async()=>{
@@ -112,6 +112,7 @@
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
  function render(){
+  if(needsSetup){showSetup();return}
   document.documentElement.lang=s.lang;
   const hideHeader=page==='board'||page==='rewards';
   $('.appHead').hidden=hideHeader;$('#app').style.gridTemplateRows=hideHeader?'minmax(0,1fr) auto auto':'';
@@ -130,15 +131,18 @@
   tick();if(Date.now()-lastRefresh>2000)refresh()
  });
  window.addEventListener('online',refresh);
- async function boot(){
-  if(!saved){try{const pref=await cap().Preferences?.get({key:K});if(pref?.value){const restored=Records.validated(JSON.parse(pref.value),Date.now(),langs);s=restored;needsSetup=false;localStorage.setItem(K,JSON.stringify(restored))}}catch{}}
-  if(needsSetup){
+ function showSetup(){
    document.documentElement.lang=s.lang;
    $('.title').textContent=t('appName');
    $('#share').hidden=true;
    Settings.onboard(main,{s,languagePreferences:navigator.languages,complete:async patch=>{
     await finishSetup(patch);$('#share').hidden=false;
    }});
+ }
+ async function boot(){
+  if(!saved){try{const pref=await cap().Preferences?.get({key:K});if(pref?.value){const restored=Records.validated(JSON.parse(pref.value),Date.now(),langs);s=restored;needsSetup=false;localStorage.setItem(K,JSON.stringify(restored))}}catch{}}
+  if(needsSetup){
+   showSetup();
   }else{
    try{save()}catch{notify(t('backup'))}
    render();refresh();

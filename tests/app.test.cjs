@@ -70,7 +70,7 @@ test('reset clears records and starts fresh',async()=>{
  const a=await browser();
  a.app.ctx.smoke();await a.sync();
  await a.app.ctx.reset();await a.sync();
- assert.equal(a.app.ctx.stats.total,0);
+ assert(a.app.setup,'reset returns to onboarding');
  assert.equal(JSON.parse(a.local.getItem('hitoiki.records.2')).smokes.length,0);
 });
 
