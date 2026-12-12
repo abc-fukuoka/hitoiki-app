@@ -82,7 +82,7 @@ workflows:
         script: |
           node scripts/write-store-config.mjs
           if [ -n "$ADMOB_ANDROID_APP_ID" ]; then
-            sed -i "s|ca-app-pub-3940256099942544~3347511713|$ADMOB_ANDROID_APP_ID|" native/android/app/src/main/AndroidManifest.xml
+            perl -pi -e "s|ca-app-pub-3940256099942544~3347511713|$ADMOB_ANDROID_APP_ID|" native/android/app/src/main/AndroidManifest.xml
           fi
       - name: Build web bundle and sync
         script: |
