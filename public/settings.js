@@ -288,7 +288,7 @@
       const list=el('div','stack');d.fields.append(list);
       const fallback={};
       fallback[products.monthly]=yen(100)+' / '+t('monthly');
-      fallback[products.lifetime]=yen(500)+' · '+t('oneTime');
+      fallback[products.lifetime]=yen(600)+' · '+t('oneTime');
       (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000,10000][i]||0)});
       function priceOf(list,id){const p=(list||[]).find(x=>x.id===id);return p?.priceText||fallback[id]||''}
       function buyRow(label,id,thanksKey){
