@@ -56,3 +56,9 @@
 3. トロフィー一覧
 4. 共有画像のプレビュー
 5. 設定（背景選択）
+
+## プライバシーポリシーURL（公開済み）
+https://muse.ai/s/hitoxi-zhu-jin-puraibasiporisi-xaxb77xuxaxsw9xc2/RVRXuiPbgVH23K5kxRBfYD5kcXfwaCOSkok9W9Lq4zA
+
+## サポートメール
+hitoiki@muse.ai
