@@ -277,7 +277,7 @@
       const fallback={};
       fallback[products.monthly]=yen(100)+' / '+t('monthly');
       fallback[products.lifetime]=yen(500)+' · '+t('oneTime');
-      (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000][i]||0)});
+      (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000,10000][i]||0)});
       function priceOf(list,id){const p=(list||[]).find(x=>x.id===id);return p?.priceText||fallback[id]||''}
       function buyRow(label,id,thanksKey){
         const row=control('',async()=>{
@@ -297,9 +297,9 @@
       let found=null;
       function build(){
         list.replaceChildren();
-        if(ctx.plan==='free')list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'));
-        if(ctx.plan!=='lifetime')list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'));
-        const supportIds=(products.support||[]).filter((id,i)=>[0,2,3].includes(i));
+        if(ctx.plan==='free'){list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'))}
+        if(ctx.plan!=='lifetime'){list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'))}
+        const supportIds=(products.support||[]).filter((id,i)=>[0,2,3,6].includes(i));
         if(supportIds.length){
           list.append(el('p','',t('supportText')));
           const row=el('div','');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap';

@@ -22,6 +22,6 @@ globalThis.HitoikiStoreConfig = {
   products: {
     monthly: 'hitoiki_monthly_100',
     lifetime: 'hitoiki_lifetime_500',
-    support: [100, 300, 500, 1000, 3000, 5000].map(v => 'hitoiki_support_' + v)
+    support: [100, 300, 500, 1000, 3000, 5000, 10000].map(v => 'hitoiki_support_' + v)
   }
 };
