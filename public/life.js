@@ -365,7 +365,7 @@
     const root=el('section','offerGrid'),slot=el('div','offerSlot');
     root.append(slot);
     const many=list.length>1,dots=[];
-    let index=Math.max(0,list.findIndex(a=>a.id===selectedOffer));
+    let index=Math.floor(Math.random()*list.length);
     function show(i){
       index=(i+list.length)%list.length;selectedOffer=list[index].id;
       slot.replaceChildren(advert(c,list[index]));
