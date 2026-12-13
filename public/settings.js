@@ -207,12 +207,24 @@
       select.onchange=change;load(auto);change();
       const mark=el('label','menuRow',t('favorites'));check.style.marginInlineStart='auto';mark.append(check);
       d.fields.append(field(t('background'),select),preview,mark);
+      let customPhoto=s.pinnedPhoto||'';
+      const file=el('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';
+      const fileField=field(t('ownPhoto'),file);
+      if(ctx.paid)d.fields.append(fileField);
+      file.onchange=async()=>{
+        const f=file.files[0];if(!f)return;
+        try{
+          if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>15*1024*1024)throw new Error('JPG / PNG / WebP · 15 MB');
+          const image=new Image(),url=URL.createObjectURL(f);
+          try{image.src=url;await image.decode();const cv=document.createElement('canvas');const k=Math.min(1,1080/Math.max(image.naturalWidth,image.naturalHeight));cv.width=Math.max(1,Math.round(image.naturalWidth*k));cv.height=Math.max(1,Math.round(image.naturalHeight*k));cv.getContext('2d').drawImage(image,0,0,cv.width,cv.height);let q=.85,data;do{data=cv.toDataURL('image/jpeg',q);q-=.12}while(data.length>900000&&q>=.3);customPhoto=data;preview.hidden=false;preview.src=data;select.value='';}finally{URL.revokeObjectURL(url)}
+        }catch(e){d.message.textContent=e.message}
+      };
       if(!ctx.paid){
         select.disabled=true;
         d.fields.append(el('p','',t('paidBackground')));
         d.act('plan',()=>plan(),'menuRow');
       }
-      d.act('save',()=>d.save({pinned:ctx.paid?(byId.get(select.value)?.id || ''):'',favorites:[...fav]}));
+      d.act('save',()=>d.save({pinned:ctx.paid?(customPhoto&&!select.value?'custom':(byId.get(select.value)?.id || '')):'',pinnedPhoto:ctx.paid?customPhoto:'',favorites:[...fav]}));
       if(!favoritesOnly)d.act('favorites',()=>scenery(true),'menuRow');
     }
     function yen(n){
@@ -276,8 +288,8 @@
       const list=el('div','stack');d.fields.append(list);
       const fallback={};
       fallback[products.monthly]=yen(100)+' / '+t('monthly');
-      fallback[products.lifetime]=yen(500)+' · '+t('oneTime');
-      (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000][i]||0)});
+      fallback[products.lifetime]=yen(600)+' · '+t('oneTime');
+      (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000,10000][i]||0)});
       function priceOf(list,id){const p=(list||[]).find(x=>x.id===id);return p?.priceText||fallback[id]||''}
       function buyRow(label,id,thanksKey){
         const row=control('',async()=>{
@@ -297,10 +309,20 @@
       let found=null;
       function build(){
         list.replaceChildren();
-        if(ctx.plan!=='lifetime')list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'));
-        if(ctx.plan==='free')list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'));
-        const supportHead=el('h3','',t('support'));list.append(supportHead,el('p','',t('supportText')));
-        for(const id of products.support||[])list.append(buyRow(t('support'),id,'supportThanks'));
+        if(ctx.plan==='free'){list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'))}
+        if(ctx.plan!=='lifetime'){list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'))}
+        const supportIds=(products.support||[]).filter((id,i)=>[0,2,3,6].includes(i));
+        if(supportIds.length){
+          list.append(el('p','',t('supportText')));
+          const row=el('div','');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+          for(const id of supportIds){
+            const b=el('button','soft',priceOf(found,id));
+            b.type='button';b.style.flex='1';
+            b.onclick=async()=>{try{await ctx.purchase(id);ctx.notify?.(t('supportThanks'));d.close();ctx.rerender?.()}catch(e){const msg=String(e?.message||'');d.message.textContent=/cancel/i.test(msg)?'':(msg==='unavailable'?t('storeUnavailable'):t('purchaseFailed'))}};
+            row.append(b);
+          }
+          list.append(row);
+        }
       }
       build();
       if(ctx.billingAvailable&&ctx.getProducts){
