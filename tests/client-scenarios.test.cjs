@@ -76,7 +76,7 @@ test('first-run setup saves the chosen baseline only on completion and starts wi
  await a.app.setup.complete({lang:'ja',currency:'JPY',start,rate:{daily:12,price:480,pack:20}});
  const saved=JSON.parse(a.local.getItem(key));
  assert.equal(saved.start,start);
- assert.deepEqual(saved.rates,[{at:start,daily:12,price:480,pack:20}]);
+ assert.deepEqual(saved.rates,[{at:start,daily:12,price:480,pack:20,currency:'JPY',fxFromPrev:1}]);
  assert.equal(a.app.ctx.lang,'ja');
  assert.equal(a.node('#sheet').open,false);
 });

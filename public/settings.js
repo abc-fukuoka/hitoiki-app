@@ -29,6 +29,102 @@
     };
     return button;
   }
+  function lastOf(list){return list&&list.length?list[list.length-1]:undefined}
+  // Outcome timestamp of the last purchase/restore completion toast,
+  // so a confirmation observed by two dialog instances (closed and
+  // reopened) still notifies the user exactly once.
+  let toastedOutcomeAt=0;
+  // Purchase/restore verification polling is module-scoped, not
+  // per-dialog: reopening the plan dialog while an earlier observer
+  // is still polling must replace that observer, never run two
+  // intervals against two dialog instances at once.
+  let verifyTimer=null;
+  function stopVerifyTimer(){if(verifyTimer){clearInterval(verifyTimer);verifyTimer=null}}
+  const MAX_PIXELS=40000000,MAX_SIDE=12000;
+  function loadImageFile(file){
+    return new Promise((resolve,reject)=>{
+      const image=new Image(),url=URL.createObjectURL(file);
+      image.onload=()=>resolve({image,url});
+      image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('image'))};
+      image.src=url;
+      if(image.complete&&image.naturalWidth)resolve({image,url});
+    });
+  }
+  // Read pixel dimensions from the file header (PNG/JPEG/WebP) without
+  // decoding the image, so oversized images are rejected before any
+  // full-size decode allocates memory. Returns null when unknown.
+  async function readImageSize(file){
+    try{
+      const head=new Uint8Array(await file.slice(0,65536).arrayBuffer());
+      const u32be=o=>((head[o]<<24)|(head[o+1]<<16)|(head[o+2]<<8)|head[o+3])>>>0;
+      const u16be=o=>(head[o]<<8)|head[o+1];
+      if(head.length>=24&&head[0]===0x89&&head[1]===0x50&&head[2]===0x4e&&head[3]===0x47){
+        return{width:u32be(16),height:u32be(20)};
+      }
+      if(head.length>=4&&head[0]===0xff&&head[1]===0xd8){
+        let o=2;
+        while(o+9<head.length){
+          if(head[o]!==0xff){o++;continue}
+          const marker=head[o+1];
+          if(marker>=0xc0&&marker<=0xcf&&marker!==0xc4&&marker!==0xc8&&marker!==0xcc){
+            return{width:u16be(o+7),height:u16be(o+5)};
+          }
+          const len=u16be(o+2);
+          if(len<2)break;
+          o+=2+len;
+        }
+        return null;
+      }
+      if(head.length>=30&&head[0]===0x52&&head[1]===0x49&&head[2]===0x46&&head[3]===0x46&&head[8]===0x57&&head[9]===0x45&&head[10]===0x42&&head[11]===0x50){
+        const kind=String.fromCharCode(head[12],head[13],head[14],head[15]);
+        if(kind==='VP8X')return{width:1+(head[24]|(head[25]<<8)|(head[26]<<16)),height:1+(head[27]|(head[28]<<8)|(head[29]<<16))};
+        if(kind==='VP8L')return{width:1+(((head[22]&0x3f)<<8)|head[21]),height:1+(((head[24]&0x0f)<<10)|((head[23])<<2)|((head[22]&0xc0)>>6))};
+        if(kind==='VP8 ')return{width:(head[26]|(head[27]<<8))&0x3fff,height:(head[28]|(head[29]<<8))&0x3fff};
+      }
+    }catch{}
+    return null;
+  }
+  // Decode with a pixel-count guard: dimensions are checked from the
+  // header before decoding; oversized images are rejected outright.
+  async function scaledCanvas(file,maxSide){
+    const headerSize=await readImageSize(file);
+    if(headerSize&&(!headerSize.width||!headerSize.height||headerSize.width*headerSize.height>MAX_PIXELS||Math.max(headerSize.width,headerSize.height)>MAX_SIDE))throw new Error('imageTooLarge');
+    let source=null,width=0,height=0,closeSource=null;
+    if(window.createImageBitmap){
+      try{
+        const bmp=await createImageBitmap(file);
+        source=bmp;width=bmp.width;height=bmp.height;
+        closeSource=()=>{try{bmp.close()}catch{}};
+      }catch{}
+    }
+    if(source&&(width*height>MAX_PIXELS||Math.max(width,height)>MAX_SIDE)){
+      const k=maxSide/Math.max(width,height);
+      try{
+        const resized=await createImageBitmap(file,{resizeWidth:Math.max(1,Math.round(width*k)),resizeHeight:Math.max(1,Math.round(height*k)),resizeQuality:'high'});
+        closeSource();source=resized;width=resized.width;height=resized.height;
+        closeSource=()=>{try{resized.close()}catch{}};
+      }catch{closeSource();throw new Error('imageTooLarge')}
+    }
+    const canvas=document.createElement('canvas');
+    if(!source){
+      const loaded=await loadImageFile(file);
+      try{
+        width=loaded.image.naturalWidth;height=loaded.image.naturalHeight;
+        if(!width||!height)throw new Error('image');
+        if(width*height>MAX_PIXELS||Math.max(width,height)>MAX_SIDE)throw new Error('imageTooLarge');
+        source=loaded.image;
+        const k=Math.min(1,maxSide/Math.max(width,height));
+        canvas.width=Math.max(1,Math.round(width*k));canvas.height=Math.max(1,Math.round(height*k));
+        canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+        return canvas;
+      }finally{URL.revokeObjectURL(loaded.url)}
+    }
+    const k=Math.min(1,maxSide/Math.max(width,height));
+    canvas.width=Math.max(1,Math.round(width*k));canvas.height=Math.max(1,Math.round(height*k));
+    canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
+    closeSource();
+    return canvas;
+  }
   function quitInputs(form,t,startAt,rate){
     const start=el('input');start.type='datetime-local';start.required=true;start.max=localTime(Date.now());start.value=localTime(startAt);
     form.append(field(t('startDate'),start));
@@ -38,7 +134,7 @@
       input.min=String(min);input.max=String(max);input.step=step;input.value=rate[prop];
       values[prop]=input;form.append(field(t(key),input));
     }
-    return {start,readRate:()=>Object.fromEntries(Object.entries(values).map(([key,input])=>[key,input.valueAsNumber]))};
+    return {start,readRate:()=>{const out={};for(const key of Object.keys(values))out[key]=values[key].valueAsNumber;return out}};
   }
   function supportedCurrencies(){
     try{return Intl.supportedValuesOf('currency')}catch{return ['JPY','USD','EUR','GBP','KRW','CNY','TWD','THB','VND','IDR','BRL','CAD','AUD','NZD','MXN','SGD','MYR']}
@@ -51,7 +147,7 @@
     return 'JPY';
   }
   function onboard(host,{s,languagePreferences,complete}){
-    const draft={lang:s.lang,currency:currencyFromLocale(languagePreferences),start:s.start,rate:s.rates.at(-1)};
+    const draft={lang:s.lang,currency:currencyFromLocale(languagePreferences),start:s.start,rate:lastOf(s.rates)};
     let step=0;
     function show(){
       const t=key=>HLang.t(draft.lang,key);
@@ -109,7 +205,7 @@
       const close = () => node.close();
       const exit = control('×',close,'iconBtn'); exit.setAttribute('aria-label',t('close'));
       heading.append(el('h2','',t(key)),exit); sheet.append(heading,fields,message); node.append(sheet);
-      node.addEventListener('close',()=>node.remove(),{once:true}); document.body.append(node); node.showModal();
+      node.addEventListener('close',()=>{node.remove();ctx.naturalBreak?.('dialog')},{once:true}); document.body.append(node); node.showModal();
       function act(label,fn,cls='primary') {
         const b = control(t(label),async () => {
           try { await fn(); } catch(e) {message.textContent = errorText(e,key);}
@@ -142,12 +238,43 @@
       let currencyNames;
       try {currencyNames = new Intl.DisplayNames([ctx.lang],{type:'currency'});} catch {}
       codes.forEach(code=>select.append(option(code,[code,currencyNames?.of(code)].filter(Boolean).join(' · '),code===s.currency)));
-      d.fields.append(field(t('currency'),select));d.act('save',()=>d.save({currency:select.value}));
+      const oldRate=lastOf(s.rates)||{daily:20,price:600,pack:20};
+      const extra=el('div','stack');extra.hidden=true;
+      const priceInput=el('input');priceInput.type='number';priceInput.required=true;
+      priceInput.min='0.000001';priceInput.max='100000000';priceInput.step='any';
+      extra.append(field(t('newPackPrice'),priceInput));
+      let goalInput=null;
+      if(s.goal&&s.goal.amount>0){
+        goalInput=el('input');goalInput.type='number';goalInput.required=true;
+        goalInput.min='0.000001';goalInput.max='1000000000000';goalInput.step='any';
+        extra.append(field(t('newGoalAmount'),goalInput));
+      }
+      const fxNote=el('p','');fxNote.setAttribute('role','status');extra.append(fxNote);
+      d.fields.append(field(t('currency'),select),el('p','',t('currencyChangeNote')),el('p','',t('currencyConversionNote')),extra);
+      const saveBtn=d.act('save',async()=>{
+        if(select.value===s.currency){await d.save({currency:select.value});return}
+        const price=priceInput.valueAsNumber;
+        const patch={currency:select.value,rate:{daily:oldRate.daily,price:price,pack:oldRate.pack,currency:select.value,fxFromPrev:price/oldRate.price}};
+        if(goalInput)patch.goalAmount=goalInput.valueAsNumber;
+        await d.save(patch);
+      });
+      function validate(){
+        const changed=select.value!==s.currency;
+        extra.hidden=!changed;
+        if(!changed){saveBtn.disabled=false;return}
+        const price=priceInput.valueAsNumber;
+        const priceOk=Number.isFinite(price)&&price>0&&price<=100000000&&oldRate.price>0;
+        const goalValue=goalInput?goalInput.valueAsNumber:0;
+        const goalOk=!goalInput||(Number.isFinite(goalValue)&&goalValue>0&&goalValue<=1000000000000);
+        saveBtn.disabled=!(priceOk&&goalOk);
+        fxNote.textContent=priceOk?t('fxRateNote',{from:s.currency,to:select.value,rate:new Intl.NumberFormat(ctx.lang,{maximumSignificantDigits:4}).format(price/oldRate.price)}):'';
+      }
+      select.onchange=validate;priceInput.oninput=validate;if(goalInput)goalInput.oninput=validate;validate();
     }
     function records() {
       const d = dialog('recordSettings');
       const form = el('form','stack');
-      const oldRate=s.rates.at(-1);
+      const oldRate=lastOf(s.rates);
       const {start,readRate}=quitInputs(form,t,s.start,oldRate);
       const submit = el('button','primary',t('save'));submit.type='submit';
       const font=el('select');
@@ -158,7 +285,7 @@
         const patch = {font:font.value};
         if(start.value !== localTime(s.start)) patch.start = new Date(start.value).getTime();
         const rate=readRate();
-        if (Object.keys(rate).some(k=>oldRate[k]!==rate[k])) patch.rate=rate;
+        if (Object.keys(rate).some(k=>oldRate[k]!==rate[k])) patch.rate={...rate,currency:s.currency,fxFromPrev:1};
         submit.disabled=true;
         try{await d.save(patch);}catch(error){d.message.textContent=errorText(error,'recordSettings');}finally{submit.disabled=false;}
       };
@@ -181,50 +308,102 @@
       const d = dialog(favoritesOnly?'favorites':'background');
       const catalog = Array.isArray(ctx.config?.catalog) ? ctx.config.catalog : [];
       const fav = new Set(s.favorites || []);
-      const select = el('select');
-      const auto = String(s.pinned || '');
       const byId = new Map(catalog.map(x=>[String(x.id),x]));
+      let customPhoto=s.pinnedPhoto||'';
+      let pinnedScene=String(s.pinnedScene||(s.pinned&&s.pinned!=='custom'?s.pinned:'')||'');
+      if(!byId.has(pinnedScene)){
+        const first=catalog.find(x=>!favoritesOnly||fav.has(x.id));
+        pinnedScene=first?String(first.id):'';
+      }
+      let mode=favoritesOnly?'scene':(s.bgMode==='photo'||s.bgMode==='scene'||s.bgMode==='auto'?s.bgMode:(s.pinned==='custom'&&customPhoto?'photo':(pinnedScene&&(s.pinned||s.pinnedScene)?'scene':'auto')));
+      if(mode==='photo'&&!customPhoto)mode=pinnedScene?'scene':'auto';
+      if(mode==='scene'&&!pinnedScene&&!favoritesOnly)mode='auto';
+      const modeSelect=el('select');
+      modeSelect.append(option('auto',t('automaticBackground'),mode==='auto'),option('scene',t('fixedScene'),mode==='scene'),option('photo',t('ownPhoto'),mode==='photo'));
+      const modeField=field(t('background'),modeSelect);
+      const select = el('select');
       function load(selectId) {
-        select.replaceChildren(option('',t('automaticBackground'),!selectId));
+        select.replaceChildren();
         for (const x of catalog) if(!favoritesOnly || fav.has(x.id)) {
           const hour={morning:8,day:13,evening:18,night:23}[x.phase];
           const phase=hour===undefined ? x.phase : new Intl.DateTimeFormat(ctx.lang,{dayPeriod:'long'}).format(new Date(2000,0,1,hour));
           const title = [x.name || x.id,phase].filter(Boolean).join(' · ');
           select.append(option(String(x.id),title,String(x.id)===selectId));
         }
+        if(selectId&&byId.has(selectId))select.value=selectId;
       }
+      const sceneField=field(t('fixedScene'),select);
       const preview = el('img');preview.style.cssText='max-height:24dvh;width:100%;object-fit:contain'; preview.alt='';
       const check = el('input');check.type='checkbox';
-      function change() {
-        const item = byId.get(select.value);
-        check.checked = !!item && fav.has(item.id);check.disabled=!item;
-        let path = item?.url;
-        if (!path && item && typeof ctx.sceneURL==='function') path=ctx.sceneURL(item.id);
-        preview.hidden=!path;
-        if(path) preview.src=path; else preview.removeAttribute('src');
-      }
-      check.onchange=()=>{const item=byId.get(select.value);if(item) {if(check.checked)fav.add(item.id);else fav.delete(item.id);}};
-      select.onchange=change;load(auto);change();
       const mark=el('label','menuRow',t('favorites'));check.style.marginInlineStart='auto';mark.append(check);
-      d.fields.append(field(t('background'),select),preview,mark);
-      let customPhoto=s.pinnedPhoto||'';
       const file=el('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';
       const fileField=field(t('ownPhoto'),file);
+      function scenePath(item){
+        let path=item?.url;
+        if(!path&&item&&typeof ctx.sceneURL==='function')path=ctx.sceneURL(item.id);
+        return path||'';
+      }
+      function update(){
+        sceneField.hidden=mode!=='scene';
+        mark.hidden=mode!=='scene';
+        fileField.hidden=mode!=='photo';
+        if(mode==='scene'){
+          const item=byId.get(select.value);
+          pinnedScene=item?String(item.id):pinnedScene;
+          check.checked=!!item&&fav.has(item.id);check.disabled=!item||!ctx.paid;
+          const path=scenePath(item);
+          preview.hidden=!path;
+          if(path)preview.src=path;else preview.removeAttribute('src');
+        }else if(mode==='photo'){
+          preview.hidden=!customPhoto;
+          if(customPhoto)preview.src=customPhoto;else preview.removeAttribute('src');
+        }else{
+          preview.hidden=true;preview.removeAttribute('src');
+        }
+      }
+      check.onchange=()=>{const item=byId.get(select.value);if(item) {if(check.checked)fav.add(item.id);else fav.delete(item.id);}};
+      select.onchange=update;load(pinnedScene);
+      modeSelect.onchange=()=>{mode=modeSelect.value;update()};
+      if(!favoritesOnly)d.fields.append(modeField);
+      d.fields.append(sceneField,preview,mark);
       if(ctx.paid)d.fields.append(fileField);
+      update();
+      let saveBtn=null,photoJob=0;
       file.onchange=async()=>{
         const f=file.files[0];if(!f)return;
+        const job=++photoJob;
+        if(saveBtn)saveBtn.disabled=true;
+        d.message.textContent='';
         try{
           if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>15*1024*1024)throw new Error('JPG / PNG / WebP · 15 MB');
-          const image=new Image(),url=URL.createObjectURL(f);
-          try{image.src=url;await image.decode();const cv=document.createElement('canvas');const k=Math.min(1,1080/Math.max(image.naturalWidth,image.naturalHeight));cv.width=Math.max(1,Math.round(image.naturalWidth*k));cv.height=Math.max(1,Math.round(image.naturalHeight*k));cv.getContext('2d').drawImage(image,0,0,cv.width,cv.height);let q=.85,data;do{data=cv.toDataURL('image/jpeg',q);q-=.12}while(data.length>900000&&q>=.3);customPhoto=data;preview.hidden=false;preview.src=data;select.value='';}finally{URL.revokeObjectURL(url)}
-        }catch(e){d.message.textContent=e.message}
+          const cv=await scaledCanvas(f,1080);
+          let q=.85,data;do{data=cv.toDataURL('image/jpeg',q);q-=.12}while(data.length>900000&&q>=.3);
+          if(job!==photoJob)return;
+          customPhoto=data;mode='photo';modeSelect.value='photo';update();
+        }catch(e){if(job===photoJob)d.message.textContent=e.message==='imageTooLarge'?t('imageTooLarge'):e.message}
+        finally{if(job===photoJob&&saveBtn)saveBtn.disabled=false}
       };
       if(!ctx.paid){
-        select.disabled=true;
+        modeSelect.disabled=true;select.disabled=true;check.disabled=true;
         d.fields.append(el('p','',t('paidBackground')));
         d.act('plan',()=>plan(),'menuRow');
       }
-      d.act('save',()=>d.save({pinned:ctx.paid?(customPhoto&&!select.value?'custom':(byId.get(select.value)?.id || '')):'',pinnedPhoto:ctx.paid?customPhoto:'',favorites:[...fav]}));
+      saveBtn=d.act('save',async()=>{
+        if(!ctx.paid){
+          // Free plan: keep the registered photo and background choice untouched.
+          await d.save({pinned:s.pinned,pinnedPhoto:s.pinnedPhoto||'',favorites:[...fav]});
+          return;
+        }
+        if(mode==='photo'&&!customPhoto){d.message.textContent=t('ownPhoto');file.focus();return}
+        if(mode==='scene'&&!byId.has(pinnedScene)){d.message.textContent=t('invalidInput');return}
+        await d.save({
+          bgMode:mode,
+          pinnedScene:pinnedScene||'',
+          pinnedPhoto:customPhoto,
+          pinned:mode==='photo'?'custom':mode==='scene'?pinnedScene:'',
+          favorites:[...fav]
+        });
+      });
       if(!favoritesOnly)d.act('favorites',()=>scenery(true),'menuRow');
     }
     function yen(n){
@@ -243,6 +422,12 @@
         const r=dialog('deleteData');r.fields.append(el('p','',t('deleteDataConfirm')));
         r.act('delete',async()=>{await ctx.reset();r.close();ctx.rerender?.();});
       },'menuRow');
+      if(ctx.hasPreviousBackup?.()){
+        d.act('undoRestore',()=>{
+          const r=dialog('undoRestore');r.fields.append(el('p','',t('restoreConfirm')));
+          r.act('confirm',async()=>{await ctx.restorePrevious();ctx.notify?.(t('undoRestoreDone'));r.close();ctx.rerender?.();});
+        },'menuRow');
+      }
     }
     function contact(){
       const d=dialog('contact');const kind=el('select'),text=el('textarea');
@@ -276,73 +461,245 @@
       const d=dialog('plan');
       const cfg=ctx.storeCfg||{};
       const products=cfg.products||{};
+      const local={plan:ctx.plan||'free',entitlement:ctx.entitlement||{}};
       const status=el('p','');
       const dateText=ms=>new Intl.DateTimeFormat(ctx.lang,{dateStyle:'medium'}).format(new Date(ms));
+      const monthlyActive=()=>!!local.entitlement?.monthlyActive;
+      function localPlanLabel(){
+        if(local.plan==='lifetime')return t('lifetime');
+        if(local.plan==='monthly')return t('monthly');
+        return t('free');
+      }
       function showStatus(){
-        let text=t('currentPlan')+': '+planLabel();
-        if(ctx.plan==='monthly'&&ctx.entitlement?.expiresAt)text+=' · '+t('planUntil',{date:dateText(ctx.entitlement.expiresAt)});
+        let text=t('currentPlan')+': '+localPlanLabel();
+        const until=local.entitlement?.monthlyExpiresAt||local.entitlement?.expiresAt;
+        if(monthlyActive()&&until)text+=' · '+t('planUntil',{date:dateText(until)});
         status.textContent=text;
       }
       showStatus();
       d.fields.append(status,el('p','',t('planBenefits')));
       const list=el('div','stack');d.fields.append(list);
-      const fallback={};
-      fallback[products.monthly]=yen(100)+' / '+t('monthly');
-      fallback[products.lifetime]=yen(600)+' · '+t('oneTime');
-      (products.support||[]).forEach((id,i)=>{fallback[id]=yen([100,300,500,1000,3000,5000,10000][i]||0)});
-      function priceOf(list,id){const p=(list||[]).find(x=>x.id===id);return p?.priceText||fallback[id]||''}
-      function buyRow(label,id,thanksKey){
-        const row=control('',async()=>{
-          try{
-            await ctx.purchase(id);
-            ctx.notify?.(t(thanksKey));
-            d.close();
-            ctx.rerender?.();
-          }catch(e){
-            const msg=String(e?.message||'');
-            d.message.textContent=/cancel/i.test(msg)?'':(msg==='unavailable'?t('storeUnavailable'):t('purchaseFailed'));
+      const manageSlot=el('div','stack');
+      let found=null,productsState='loading',busy=false,restoreBtn=null;
+      const purchaseButtons=[];
+      function priceOf(id){
+        // Match on the product part so base-plan-suffixed identifiers
+        // ("productId:basePlanId") resolve the same way everywhere.
+        const p=(found||[]).find(x=>x.id===id||String(x.id||'').split(':')[0]===id);
+        return p?.priceText||'';
+      }
+      function priceLabel(id){
+        const price=priceOf(id);
+        if(price)return price;
+        return productsState==='loading'?t('loading'):t('storeUnavailable');
+      }
+      function applyBusy(){
+        // While a purchase result is being confirmed, every purchase
+        // and restore control stays disabled until it is determined.
+        const verifying=!!ctx.purchaseVerifying?.();
+        for(const b of purchaseButtons)b.disabled=busy||verifying||!priceOf(b.dataset.productId);
+        if(restoreBtn)restoreBtn.disabled=busy||verifying;
+      }
+      function setBusy(v){busy=v;applyBusy()}
+      function applyEntitlement(ent){
+        if(!ent)return;
+        local.plan=ent.plan||local.plan;
+        local.entitlement=ent;
+        showStatus();build();renderManage();
+      }
+      function purchaseError(e){
+        const msg=String(e?.message||'');
+        d.message.textContent=/cancel/i.test(msg)?'':(msg==='unavailable'?t('storeUnavailable'):t('purchaseFailed'));
+      }
+      function confirmedFor(ent,id){
+        // Support purchases are consumables: only the settled purchase
+        // outcome (verified transaction) counts as success — an
+        // entitlement fetch can never prove them.
+        if(id&&(products.support||[]).includes(id)){
+          const outcome=ctx.purchaseOutcome?.();
+          return !!outcome&&outcome.status==='success'&&outcome.productId===id;
+        }
+        if(!ent)return false;
+        if(id===products.lifetime)return !!ent.lifetime;
+        if(id===products.monthly)return !!ent.lifetime||(!!ent.monthlyActive&&(ent.monthlyExpiresAt||0)>Date.now());
+        if(id)return true;
+        const outcome=ctx.purchaseOutcome?.();
+        if(outcome)return outcome.status==='success';
+        return !!ent.plan&&ent.plan!=='free';
+      }
+      // A purchase timeout is not a failure yet: app.js keeps verifying
+      // against fresh entitlement fetches. Show the verifying state and
+      // settle here once that check finishes — confirmed means success.
+      // Observation continues even after the dialog closes: a purchase
+      // that confirms later still reaches the user as a toast (once,
+      // with the thanks text matching the purchase kind).
+      function toastOutcomeOnce(text){
+        const outcome=ctx.purchaseOutcome?.();
+        const key=outcome?outcome.at:0;
+        if(key&&key===toastedOutcomeAt)return;
+        toastedOutcomeAt=key;
+        ctx.notify?.(text);
+      }
+      function observePurchase(id,thanksKey){
+        d.message.textContent=t('purchaseVerifying');
+        setBusy(true);
+        stopVerifyTimer();
+        verifyTimer=setInterval(()=>{
+          if(ctx.purchaseVerifying?.())return;
+          stopVerifyTimer();
+          const ent=ctx.entitlementNow?.()||local.entitlement;
+          const outcome=ctx.purchaseOutcome?.();
+          if(confirmedFor(ent,id)){
+            applyEntitlement(ent);
+            toastOutcomeOnce(t(outcome&&outcome.kind==='support'?'supportThanks':thanksKey));
+            if(d.fields.isConnected){d.close();ctx.rerender?.()}
+            else setBusy(false);
+          }else if(d.fields.isConnected){
+            d.message.textContent=t('purchaseFailed');
+            setBusy(false);
+          }else if(!outcome||outcome.status!=='cancelled'){
+            toastOutcomeOnce(t('purchaseFailed'));
           }
-        },'menuRow');
-        row.append(el('span','',label),el('small','',priceOf(found,id)+' ›'));
+        },2000);
+      }
+      function observeRestore(){
+        d.message.textContent=t('purchaseVerifying');
+        setBusy(true);
+        stopVerifyTimer();
+        verifyTimer=setInterval(()=>{
+          if(ctx.purchaseVerifying?.())return;
+          stopVerifyTimer();
+          const ent=ctx.entitlementNow?.()||local.entitlement;
+          applyEntitlement(ent);
+          const outcome=ctx.purchaseOutcome?.();
+          if(outcome&&outcome.kind==='restore'&&outcome.status==='success'){
+            toastOutcomeOnce((ent&&ent.plan!=='free')?t('restoreDone'):t('restoreNone'));
+            if(d.fields.isConnected){d.close();ctx.rerender?.()}else setBusy(false);
+          }else if(ent&&ent.plan&&ent.plan!=='free'){
+            toastOutcomeOnce(t('restoreDone'));
+            if(d.fields.isConnected){d.close();ctx.rerender?.()}else setBusy(false);
+          }else if(d.fields.isConnected){
+            d.message.textContent=t('storeUnavailable');
+            setBusy(false);
+          }else{
+            toastOutcomeOnce(t('storeUnavailable'));
+          }
+        },2000);
+      }
+      async function doPurchase(id,thanksKey){
+        if(busy||!priceOf(id))return;
+        setBusy(true);
+        try{
+          // ctx.purchase returns the settled entitlement; no second
+          // refresh here (it already refreshed internally when needed).
+          // A timeout comes back as a 'verifying' result, not an error:
+          // observe the confirmation until it settles.
+          const result=await ctx.purchase(id);
+          if(result?.status==='verifying'){observePurchase(id,thanksKey);return}
+          if(result===false||result?.ok===false||result?.cancelled){
+            if(!result?.cancelled)d.message.textContent=t('purchaseFailed');
+            setBusy(false);
+            return;
+          }
+          if((products.support||[]).includes(id)&&result?.supportVerified!==true){
+            d.message.textContent=t('purchaseFailed');
+            setBusy(false);
+            return;
+          }
+          const ent=result&&result.plan?result:null;
+          if(ent)applyEntitlement(ent);
+          ctx.notify?.(t(thanksKey));
+          d.close();
+          ctx.rerender?.();
+        }catch(e){
+          purchaseError(e);
+          setBusy(false);
+        }
+      }
+      function buyRow(label,id,thanksKey,noteKey){
+        const row=el('button','menuRow');row.type='button';row.dataset.productId=id;
+        const lab=el('span');
+        lab.append(el('span','',label));
+        if(noteKey){const note=el('small','',t(noteKey));note.style.cssText='display:block;font-size:.78em;opacity:.75';lab.append(note)}
+        row.append(lab,el('small','',priceLabel(id)+' ›'));
+        row.onclick=()=>doPurchase(id,thanksKey);
+        purchaseButtons.push(row);
         return row;
       }
-      let found=null;
       function build(){
+        purchaseButtons.length=0;
         list.replaceChildren();
-        if(ctx.plan==='free'){list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks'))}
-        if(ctx.plan!=='lifetime'){list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks'))}
+        if(productsState==='failed'&&ctx.getProducts){
+          const retry=el('button','soft',t('retry'));retry.type='button';
+          retry.onclick=()=>loadProducts();
+          list.append(el('p','',t('storeConnectFailed')),retry);
+        }
+        if(local.plan==='free'){list.append(buyRow(t('monthly'),products.monthly,'purchaseThanks','subAutoRenewNote'))}
+        if(local.plan!=='lifetime'){
+          if(monthlyActive())list.append(el('p','',t('monthlyStaysNote')));
+          list.append(buyRow(t('lifetime'),products.lifetime,'purchaseThanks','lifetimeOnceNote'));
+        }
         const supportIds=(products.support||[]).filter((id,i)=>[0,2,3,6].includes(i));
         if(supportIds.length){
-          list.append(el('p','',t('supportText')));
+          list.append(el('p','',t('supportText')),el('p','',t('supportOnceNote')));
           const row=el('div','');row.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
           for(const id of supportIds){
-            const b=el('button','soft',priceOf(found,id));
-            b.type='button';b.style.flex='1';
-            b.onclick=async()=>{try{await ctx.purchase(id);ctx.notify?.(t('supportThanks'));d.close();ctx.rerender?.()}catch(e){const msg=String(e?.message||'');d.message.textContent=/cancel/i.test(msg)?'':(msg==='unavailable'?t('storeUnavailable'):t('purchaseFailed'))}};
+            const b=el('button','soft',priceLabel(id));
+            b.type='button';b.style.flex='1';b.dataset.productId=id;
+            b.onclick=()=>doPurchase(id,'supportThanks');
+            purchaseButtons.push(b);
             row.append(b);
           }
           list.append(row);
         }
+        applyBusy();
       }
-      build();
-      if(ctx.billingAvailable&&ctx.getProducts){
-        ctx.getProducts().then(list2=>{found=list2;build()}).catch(()=>{});
+      function renderManage(){
+        manageSlot.replaceChildren();
+        // Judge from the latest entitlement state held here (local),
+        // not the ctx snapshot taken when the dialog opened, so a
+        // purchase, expiry or refund during the session is reflected.
+        // Show for every paid user so a lingering monthly subscription
+        // always keeps its cancellation route, whatever the current plan.
+        if(local.plan==='free'&&!monthlyActive())return;
+        const b=control(t('manageSubscription'),()=>{
+          const platform=globalThis.Capacitor?.getPlatform?.();
+          const url=platform==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions';
+          window.open(url,'_blank','noopener,noreferrer');
+        },'menuRow');
+        manageSlot.append(b);
       }
-      d.act('restorePurchase',async()=>{
+      function loadProducts(){
+        productsState='loading';build();
+        if(!ctx.billingAvailable||!ctx.getProducts){productsState='failed';build();return}
+        ctx.getProducts().then(list2=>{
+          // A null/empty result means the store could not be reached;
+          // surface it as a failure with a retry instead of blank rows.
+          if(!Array.isArray(list2)||!list2.length){productsState='failed'}
+          else{found=list2;productsState='ready'}
+          build();
+        }).catch(()=>{productsState='failed';build()});
+      }
+      loadProducts();
+      restoreBtn=d.act('restorePurchase',async()=>{
+        if(busy)return;
+        setBusy(true);
         try{
           const e=await ctx.restorePurchases();
+          if(e?.status==='verifying'){observeRestore();return}
+          if(e)applyEntitlement(e);
           ctx.notify?.((e&&e.plan!=='free')?t('restoreDone'):t('restoreNone'));
           d.close();
           ctx.rerender?.();
-        }catch(e){d.message.textContent=t('storeUnavailable')}
+        }catch(e){
+          d.message.textContent=t('storeUnavailable');
+          setBusy(false);
+        }
       },'menuRow');
-      if(ctx.plan==='monthly'){
-        d.act('manageSubscription',()=>{
-          const platform=globalThis.Capacitor?.getPlatform?.();
-          const url=platform==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions';
-          window.open(url,'_blank');
-        },'menuRow');
-      }
+      d.fields.append(manageSlot);
+      renderManage();
+      ctx.refreshEntitlement?.().then(ent=>applyEntitlement(ent)).catch(()=>{});
+      if(ctx.purchaseVerifying?.()){if(ctx.purchaseKind?.()==='restore')observeRestore();else observePurchase(null,'purchaseThanks')}
     }
     const locale=group();locale.append(menuRow('language',language,'🌐',names[languages.indexOf(ctx.lang)]),menuRow('currency',currency,'¤',s.currency));
     const record=group();record.append(menuRow('recordSettings',records,'◷'),menuRow('notifications',alerts,'♧'),menuRow('background',()=>scenery(false),'▧'));

@@ -4,10 +4,10 @@
 - アプリ名：ひと息貯金
 - 開発者：合同会社ABC
 - サポートメール：hitoiki@muse.ai
-- プライバシーポリシーURL：https://muse.ai/s/hitoxi-zhu-jin-puraibasiporisi-xaxb77xuxaxsw9xc2/RVRXuiPbgVH23K5kxRBfYD5kcXfwaCOSkok9W9Lq4zA
+- プライバシーポリシーURL：https://abc-fukuoka.github.io/privacy.html
 - サポートURL：上記URL（お問い合わせ先メールを掲載）
 - 価格：無料
-- アプリ内課金：あり（月額プラン100円／買い切り500円／任意の支援100〜5,000円。有料プランでは広告非表示＋背景の固定が可能）
+- アプリ内課金：あり（月額プラン100円／買い切り600円／任意の支援100〜10,000円。有料プランでは広告非表示＋背景の固定が可能。説明文には料金を書かず、アプリ内の購入画面で料金と解約方法を明記する）
 - 広告：あり（無料版にGoogle AdMobのバナー・インタースティシャル広告）
 - アカウント登録：不要（記録データは端末内保存）
 

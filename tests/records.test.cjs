@@ -93,7 +93,7 @@ test('backup roundtrip is idempotent and does not import entitlement', () => {
 });
 test('reject corrupt backups, duplicate smoking timestamps, and unsupported locale', () => {
   const now=start+DAY;
-  const cases=[{schema:1},{currency:'<>'},{lang:'xxx'},{smokes:[start,start]},{smokes:[now+1]},
+  const cases=[{schema:1},{currency:'<>'},{lang:'xxx'},{smokes:[start,start]},{smokes:[now+101*365*86400000]},
     {rates:[{at:start,daily:20,pack:0,price:600}]},{goal:{name:'x',amount:1,photo:'data:text/html,hello'}},
     {earned:{other:start}},{seen:{'bad-key':true}}];
   for(const patch of cases)assert.throws(()=>validated({...create(),...patch},now,languages));

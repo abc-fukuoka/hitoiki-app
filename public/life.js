@@ -58,9 +58,30 @@
   function numberText(g,value,x,y,width,height,color='#173a2c'){
     fit(g,String(value),x,y,width,height,color,750,'center',document.body.dataset.font==='arial'?'Arial,sans-serif':'system-ui,sans-serif');
   }
+  function rr(g,x,y,w,h,r){
+    r=Math.max(0,Math.min(r,w/2,h/2));
+    g.beginPath();
+    if(typeof g.roundRect==='function'){g.roundRect(x,y,w,h,r);return}
+    g.moveTo(x+r,y);
+    g.lineTo(x+w-r,y);g.arcTo(x+w,y,x+w,y+r,r);
+    g.lineTo(x+w,y+h-r);g.arcTo(x+w,y+h,x+w-r,y+h,r);
+    g.lineTo(x+r,y+h);g.arcTo(x,y+h,x,y+h-r,r);
+    g.lineTo(x,y+r);g.arcTo(x,y,x+r,y,r);
+    g.closePath();
+  }
   function round(g,x,y,w,h,r,fill,stroke){
-    g.beginPath();g.roundRect(x,y,w,h,Math.min(r,w/2,h/2));g.fillStyle=fill;g.fill();
+    rr(g,x,y,w,h,r);g.fillStyle=fill;g.fill();
     if(stroke){g.strokeStyle=stroke;g.lineWidth=1;g.stroke()}
+  }
+  function pad2(n){return ('0'+n).slice(-2)}
+  function decodeImage(image){
+    if(image.complete&&image.naturalWidth)return Promise.resolve();
+    if(typeof image.decode==='function')return image.decode();
+    return new Promise((resolve,reject)=>{
+      image.addEventListener('load',()=>resolve(),{once:true});
+      image.addEventListener('error',()=>reject(new Error('image')),{once:true});
+      if(image.complete&&image.naturalWidth)resolve();
+    });
   }
   function period(c,seconds){
     let s=Math.max(0,Math.floor(seconds||0));
@@ -84,7 +105,7 @@
     const s=c.stats;
     return [
       ['saved',c.money(s.saved)],['avoided',fmt(c,s.count)],
-      ['average',fmt(c,s.average,1)],['reduction',fmt(c,s.reduction,1)+'%'],['today',fmt(c,s.today)],
+      ['average',fmt(c,s.average,1)],['reduction',s.reductionReady===false?tr(c,'calculating'):fmt(c,s.reduction,1)+'%'],['today',fmt(c,s.today)],
       ['total',fmt(c,s.total)],['progress',fmt(c,s.progress,1)+'%']
     ];
   }
@@ -96,7 +117,7 @@
     const w=480,h=Math.max(330,Math.min(610,height/width*w));g.setTransform(px/w,0,0,py/h,0,0);
     const hero=h*.46,cell=h*.21,gap=6;
     g.clearRect(0,0,w,h);
-    g.save();g.beginPath();g.roundRect(6,1,467,hero-7,16);g.clip();
+    g.save();rr(g,6,1,467,hero-7,16);g.clip();
     g.fillStyle='#758a8b';g.fillRect(0,0,w,hero);
     if(img?.complete&&img.naturalWidth){const z=Math.max(w/img.naturalWidth,hero/img.naturalHeight),sw=w/z,sh=hero/z;
       g.drawImage(img,(img.naturalWidth-sw)/2,(img.naturalHeight-sh)/2,sw,sh,0,0,w,hero);
@@ -107,7 +128,7 @@
     fit(g,'―  '+tr(c,'streak')+'  ―',w/2,hero*.10,w-40,18,'#fff');
     const daylight=String(days);numberText(g,daylight,w/2,hero*.36,w*.43,Math.min(hero*.40,92),'#fff');
     fit(g,tr(c,'days'),w*.5+Math.min(84,daylight.length*15+18),hero*.42,54,20,'#fff');
-    const clock=[Math.floor(sec/3600)%24,Math.floor(sec/60)%60,sec%60].map(n=>String(n).padStart(2,'0')).join(':');
+    const clock=[Math.floor(sec/3600)%24,Math.floor(sec/60)%60,sec%60].map(pad2).join(':');
     numberText(g,clock,240,hero*.62,230,Math.min(hero*.16,35),'#fff');
     fit(g,'♛  '+tr(c,'best')+'  '+period(c,s.best),240,hero*.848,378,16,'#fff',750);
     g.shadowBlur=0;
@@ -172,7 +193,7 @@
   async function screenshot(c){
     if(mountedPage==='home'&&liveCanvas?.isConnected)return snap(c).toDataURL('image/png');
     const frozen={...c,s:{...c.s},stats:{...c.stats}},image=getImage(source(c)),size={...homeSize};
-    if(image&&!image.complete){try{await image.decode()}catch{/* Use the visible ivory fallback. */}}
+    if(image&&!image.complete){try{await decodeImage(image)}catch{/* Use the visible ivory fallback. */}}
     const cv=document.createElement('canvas');draw(cv,frozen,image,size.w,size.h);
     return cv.toDataURL('image/png');
   }
@@ -238,7 +259,7 @@
   }
   function phrase(c,kind,index,trophy){
     const lines=window.HLang?.phrases?.(c.lang,kind)||[];
-    const dict={days:fmt(c,Math.floor(c.stats.seconds/86400)),saved:c.money(c.stats.saved),goal:c.s.goal?.name||tr(c,'goal'),best:period(c,c.stats.best),reduction:new Intl.NumberFormat(c.lang,{style:'percent',maximumFractionDigits:1}).format((c.stats.reduction||0)/100),trophy:trophy||'',avoided:fmt(c,c.stats.count)};
+    const dict={days:fmt(c,Math.floor(c.stats.seconds/86400)),saved:c.money(c.stats.saved),goal:c.s.goal?.name||tr(c,'goal'),best:period(c,c.stats.best),reduction:c.stats.reductionReady===false?tr(c,'calculating'):new Intl.NumberFormat(c.lang,{style:'percent',maximumFractionDigits:1}).format((c.stats.reduction||0)/100),trophy:trophy||'',avoided:fmt(c,c.stats.count)};
     const row=lines[index%Math.max(1,lines.length)]||tr(c,'streak')+' '+dict.days+' '+tr(c,'days');
     const text=String(row).replace(/\{(\w+)\}/g,(m,k)=>dict[k]??m);
     return text+'\n'+tr(c,'appName')+' #ひと息貯金'+(safeURL(c.config?.downloadURL)?'\n'+safeURL(c.config.downloadURL):'');
@@ -246,9 +267,20 @@
   async function awardSnapshot(c,key,label){
     const canvas=el('canvas');canvas.width=640;canvas.height=640;
     const g=canvas.getContext('2d'),image=awardIcon(key,c.lang,400);
-    await image.decode();
+    // A failed decode (missing file, unsupported format) must not
+    // lose the whole snapshot: only draw the icon when it actually
+    // decoded, and fall back to a drawn medallion otherwise — the
+    // same complete/naturalWidth guard draw() uses for scene art.
+    try{await decodeImage(image)}catch{/* Fall through to the medallion. */}
     g.fillStyle='#fcf9f0';g.fillRect(0,0,640,640);
-    g.drawImage(image,120,35,400,400);
+    if(image.complete&&image.naturalWidth){
+      g.drawImage(image,120,35,400,400);
+    }else{
+      g.beginPath();g.arc(320,235,150,0,Math.PI*2);g.fillStyle='#f3d98b';g.fill();g.lineWidth=6;g.strokeStyle='#c9a227';g.stroke();
+      g.beginPath();g.arc(320,235,118,0,Math.PI*2);g.lineWidth=2;g.stroke();
+      fit(g,'♛',320,215,200,110,'#8a6d1d',750);
+      fit(g,awardName(key,c.lang),320,300,260,30,'#8a6d1d',700);
+    }
     fit(g,tr(c,'appName'),320,485,520,30);
     fit(g,label,320,549,560,27);
     return canvas;
@@ -260,12 +292,12 @@
     catch{c.notify?.(tr(c,'imageFailed'));return}
     const root=sheet(c,tr(c,'share'));if(!root)return;
     const frozenCtx={...c,s:{...c.s},stats:{...c.stats}};
-    let kind=trophy?'trophy':c.s.goal&&c.stats.progress>=100?'goal':(c.stats.priorBest>0&&c.stats.seconds>=c.stats.priorBest)?'best':c.stats.total>0&&c.stats.reduction>0?'reduction':c.stats.saved>0?'savings':'streak';
+    let kind=trophy?'trophy':c.s.goal&&c.stats.progress>=100?'goal':(c.stats.priorBest>0&&c.stats.seconds>=c.stats.priorBest)?'best':c.stats.total>0&&c.stats.reductionReady&&c.stats.reduction>0?'reduction':c.stats.saved>0?'savings':'streak';
     let index=Math.floor(Math.random()*6);const opts=el('select');opts.setAttribute('aria-label',tr(c,'share'));
     for(const [k,n] of [['image','shareImage'],['text','shareText']])opts.add(new Option(tr(c,n),k));
     const preview=el('img');preview.alt=tr(c,'preview');preview.style.cssText='width:100%;max-height:32dvh;object-fit:contain;border-radius:12px';
     let blob=null,file=null;
-    try{preview.src=frozen.toDataURL('image/png');frozen.toBlob(b=>{blob=b;if(b)file=new File([b],'hitoiki.png',{type:'image/png'})},'image/png')}catch{opts.options[0].disabled=true;opts.value='text'}
+    try{preview.src=frozen.toDataURL('image/png');frozen.toBlob(b=>{blob=b;if(b){try{file=new File([b],'hitoiki.png',{type:'image/png'})}catch{file=null}}},'image/png')}catch{opts.options[0].disabled=true;opts.value='text'}
     const msg=el('textarea');msg.rows=3;msg.setAttribute('aria-label',tr(c,'shareText'));msg.value=phrase(frozenCtx,kind,index,trophy);
     const links=el('div','actions');
     const nativeMedia=globalThis.hitoikiNative||globalThis.Capacitor?.Plugins?.HitoikiMedia;
@@ -303,16 +335,81 @@
     const adjust=()=>{preview.hidden=dl.hidden=opts.value!=='image';links.hidden=!!nativeMedia||opts.value==='image'};opts.onchange=adjust;adjust();
     root.append(opts,preview,msg,button(tr(c,'anotherText'),()=>{index++;msg.value=phrase(frozenCtx,kind,index,trophy)}),post,dl,copy,links);
   }
+  const MAX_PIXELS=40000000,MAX_SIDE=12000;
+  // Read pixel dimensions from the file header (PNG/JPEG/WebP) without
+  // decoding, so oversized images are rejected before a full decode.
+  async function readImageSize(file){
+    try{
+      const head=new Uint8Array(await file.slice(0,65536).arrayBuffer());
+      const u32be=o=>((head[o]<<24)|(head[o+1]<<16)|(head[o+2]<<8)|head[o+3])>>>0;
+      const u16be=o=>(head[o]<<8)|head[o+1];
+      if(head.length>=24&&head[0]===0x89&&head[1]===0x50&&head[2]===0x4e&&head[3]===0x47)return{width:u32be(16),height:u32be(20)};
+      if(head.length>=4&&head[0]===0xff&&head[1]===0xd8){
+        let o=2;
+        while(o+9<head.length){
+          if(head[o]!==0xff){o++;continue}
+          const marker=head[o+1];
+          if(marker>=0xc0&&marker<=0xcf&&marker!==0xc4&&marker!==0xc8&&marker!==0xcc)return{width:u16be(o+7),height:u16be(o+5)};
+          const len=u16be(o+2);if(len<2)break;o+=2+len;
+        }
+        return null;
+      }
+      if(head.length>=30&&head[0]===0x52&&head[1]===0x49&&head[2]===0x46&&head[3]===0x46&&head[8]===0x57&&head[9]===0x45&&head[10]===0x42&&head[11]===0x50){
+        const kind=String.fromCharCode(head[12],head[13],head[14],head[15]);
+        if(kind==='VP8X')return{width:1+(head[24]|(head[25]<<8)|(head[26]<<16)),height:1+(head[27]|(head[28]<<8)|(head[29]<<16))};
+        if(kind==='VP8L')return{width:1+(((head[22]&0x3f)<<8)|head[21]),height:1+(((head[24]&0x0f)<<10)|((head[23])<<2)|((head[22]&0xc0)>>6))};
+        if(kind==='VP8 ')return{width:(head[26]|(head[27]<<8))&0x3fff,height:(head[28]|(head[29]<<8))&0x3fff};
+      }
+    }catch{}
+    return null;
+  }
+  async function scaledCanvas(file,maxSide){
+    const headerSize=await readImageSize(file);
+    if(headerSize&&(!headerSize.width||!headerSize.height||headerSize.width*headerSize.height>MAX_PIXELS||Math.max(headerSize.width,headerSize.height)>MAX_SIDE))throw new Error('imageTooLarge');
+    let source=null,width=0,height=0,closeSource=null;
+    if(window.createImageBitmap){
+      try{
+        const bmp=await createImageBitmap(file);
+        source=bmp;width=bmp.width;height=bmp.height;
+        closeSource=()=>{try{bmp.close()}catch{}};
+      }catch{}
+    }
+    if(source&&(width*height>MAX_PIXELS||Math.max(width,height)>MAX_SIDE)){
+      const k=maxSide/Math.max(width,height);
+      try{
+        const resized=await createImageBitmap(file,{resizeWidth:Math.max(1,Math.round(width*k)),resizeHeight:Math.max(1,Math.round(height*k)),resizeQuality:'high'});
+        closeSource();source=resized;width=resized.width;height=resized.height;
+        closeSource=()=>{try{resized.close()}catch{}};
+      }catch{closeSource();throw new Error('imageTooLarge')}
+    }
+    const cv=document.createElement('canvas');
+    if(!source){
+      const image=new Image(),url=URL.createObjectURL(file);
+      try{
+        image.src=url;await decodeImage(image);
+        width=image.naturalWidth;height=image.naturalHeight;
+        if(!width||!height)throw new Error('image');
+        if(width*height>MAX_PIXELS||Math.max(width,height)>MAX_SIDE)throw new Error('imageTooLarge');
+        const k=Math.min(1,maxSide/Math.max(width,height));
+        cv.width=Math.max(1,Math.round(width*k));cv.height=Math.max(1,Math.round(height*k));
+        cv.getContext('2d').drawImage(image,0,0,cv.width,cv.height);
+        return cv;
+      }finally{URL.revokeObjectURL(url)}
+    }
+    const k=Math.min(1,maxSide/Math.max(width,height));
+    cv.width=Math.max(1,Math.round(width*k));cv.height=Math.max(1,Math.round(height*k));
+    cv.getContext('2d').drawImage(source,0,0,cv.width,cv.height);
+    closeSource();
+    return cv;
+  }
   async function compress(file){
     if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>15*1024*1024)throw new Error('JPG / PNG / WebP · 15 MB');
-    const image=new Image(),url=URL.createObjectURL(file);
-    try{
-      image.src=url;await image.decode();const cv=document.createElement('canvas');
-      const k=Math.min(1,720/Math.max(image.naturalWidth,image.naturalHeight));cv.width=Math.max(1,Math.round(image.naturalWidth*k));cv.height=Math.max(1,Math.round(image.naturalHeight*k));
-      const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.drawImage(image,0,0,cv.width,cv.height);
-      let quality=.84,data;do{data=cv.toDataURL('image/jpeg',quality);quality-=.12}while(data.length>215000&&quality>=.3);
-      return data;
-    }finally{URL.revokeObjectURL(url)}
+    const cv=await scaledCanvas(file,720);
+    const g=cv.getContext('2d');
+    const out=document.createElement('canvas');out.width=cv.width;out.height=cv.height;
+    const og=out.getContext('2d');og.fillStyle='#fff';og.fillRect(0,0,out.width,out.height);og.drawImage(cv,0,0);
+    let quality=.84,data;do{data=out.toDataURL('image/jpeg',quality);quality-=.12}while(data.length>215000&&quality>=.3);
+    return data;
   }
   function editGoal(c,proposed){
     const initial=proposed||c.s.goal||{},root=sheet(c,tr(c,'editGoal'));if(!root)return;
@@ -327,7 +424,7 @@
     function showPhoto(){preview.hidden=remove.hidden=!photo;if(photo)preview.src=photo;else preview.removeAttribute('src')}
     const save=el('button','primary',tr(c,'save'));save.type='submit';
     const error=el('small','muted');error.setAttribute('role','alert');
-    file.onchange=async()=>{if(!file.files[0])return;const job=++generation;save.disabled=true;error.textContent='';try{const next=await compress(file.files[0]);if(job===generation){photo=next;showPhoto()}}catch(e){if(job===generation)error.textContent=e.message}finally{if(job===generation)save.disabled=false}};
+    file.onchange=async()=>{if(!file.files[0])return;const job=++generation;save.disabled=true;error.textContent='';try{const next=await compress(file.files[0]);if(job===generation){photo=next;showPhoto()}}catch(e){if(job===generation)error.textContent=e.message==='imageTooLarge'?tr(c,'imageTooLarge'):e.message}finally{if(job===generation)save.disabled=false}};
     form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity()||save.disabled)return;const n=name.value.trim();if(!n){name.focus();return}save.disabled=true;
       try{await c.setGoal({name:n,amount:Number(amount.value),photo});c.close();c.rerender?.()}catch(e){error.textContent=e.message;save.disabled=false}};
     showPhoto();form.append(preview,remove,error,save);root.append(form);
@@ -338,9 +435,35 @@
     const g=c.s.goal,s=c.stats;r.balance.textContent=c.money(s.saved);
     if(!g||!r.pct)return;
     const prog=Math.max(0,Number(s.progress)||0),current=Math.max(0,s.saved);
+    const goalAmount=Number.isFinite(s.goalAmount)&&s.goalAmount>0?s.goalAmount:g.amount;
     r.achieved.textContent=tr(c,'currentAmount')+'  '+c.money(current);
     r.pct.textContent=fmt(c,prog,1)+'%';r.bar.style.width=Math.min(100,prog)+'%';
-    r.track.setAttribute('aria-valuenow',String(Math.min(100,prog)));r.left.textContent=tr(c,'remaining')+'  '+c.money(Math.max(0,g.amount-current));
+    r.track.setAttribute('aria-valuenow',String(Math.min(100,prog)));
+    // Remaining uses the unclamped balance so a deficit adds to the
+    // amount still needed, matching the forecast in Records.nextAwards.
+    // Displayed savings stay clamped at zero.
+    const rawBalance=Number.isFinite(s.savedRaw)?s.savedRaw:current;
+    r.left.textContent=tr(c,'remaining')+'  '+c.money(Math.max(0,goalAmount-rawBalance));
+  }
+  // Paid users only see our own apps. Judge strictly by store package /
+  // app id in the link URL, never by type or id naming conventions.
+  const OWN_PACKAGES=['jp.abc.phototidy','jp.abc.hitoiki'];
+  const OWN_APPLE_IDS=[];
+  function isOwnAppPromo(a){
+    if(!a)return false;
+    const raw=a.url||a.affiliateURL||a.affiliateUrl;
+    if(!raw)return false;
+    let u;
+    try{u=new URL(raw,location.href)}catch{return false}
+    if(u.protocol!=='https:')return false;
+    if(u.hostname==='play.google.com'&&u.pathname==='/store/apps/details'){
+      return OWN_PACKAGES.indexOf(u.searchParams.get('id')||'')>=0;
+    }
+    if(u.hostname==='apps.apple.com'){
+      const m=u.pathname.match(/\/id(\d+)(?:[/?#]|$)/);
+      return !!m&&OWN_APPLE_IDS.indexOf(m[1])>=0;
+    }
+    return false;
   }
   function advert(c,a){
     const url=safeURL(a.url||a.affiliateURL||a.affiliateUrl);if(!url||!a.id)return null;
@@ -402,14 +525,16 @@
       const content=el('div','rewardGoalContent'),details=el('div','rewardGoalDetails');
       const title=el('h3','',g.name);title.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';title.title=g.name;details.append(title);
       const photo=safeURL(g.photo,true);if(photo){const img=el('img');img.alt=g.name;img.src=photo;content.classList.add('hasPhoto');content.append(img)}
-      details.append(el('p','',tr(c,'goalAmount')+'  '+c.money(g.amount)));
+      details.append(el('p','',tr(c,'goalAmount')+'  '+c.money(Number.isFinite(c.stats.goalAmount)&&c.stats.goalAmount>0?c.stats.goalAmount:g.amount)));
       const achieved=el('p'),pct=el('strong','num'),bar=el('i'),track=el('div','progress'),left=el('p');
       track.setAttribute('role','progressbar');track.setAttribute('aria-label',tr(c,'progress'));track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.append(bar);
       const row=el('div','between');row.append(achieved,pct);details.append(row,track,left);content.append(details);goal.append(content);Object.assign(fields,{achieved,pct,bar,track,left});
     }page.append(balance,goal);
     if(!capture){
       let ads=typeof c.appliedAds==='function'?c.appliedAds():[];
-      if(c.paid)ads=Array.isArray(ads)?ads.filter(a=>a&&(a.type==='promo'||String(a.id||'').includes('-promo'))):[];
+      // Affiliate ads appear only for confirmed free users; paid and
+      // unconfirmed users see our own app promos only.
+      if(c.entitlementState!=='free')ads=Array.isArray(ads)?ads.filter(isOwnAppPromo):[];
       if(Array.isArray(ads)&&ads.length){
         const carousel=offersCarousel(c,ads);if(carousel)page.append(carousel);
       }
@@ -422,7 +547,8 @@
     const frame=el('div'),heading=el('header','appHead'),content=el('div');
     frame.setAttribute('aria-hidden','true');
     frame.style.cssText='position:fixed;top:0;left:-10000px;background:#faf6ed;padding:0 var(--gutter) var(--gutter);pointer-events:none';
-    frame.style.width=document.querySelector('#app').getBoundingClientRect().width+'px';
+    const appEl=document.querySelector('#app');
+    frame.style.width=(appEl?appEl.getBoundingClientRect().width:window.innerWidth)+'px';
     heading.style.justifyContent='center';
     heading.append(el('h1','title',tr(c,'rewards')));
     frame.append(heading,content);
@@ -430,7 +556,7 @@
     try{
       mountedRewards(content,c,true);
       content.firstChild.style.height='auto';
-      await Promise.all(Array.from(content.querySelectorAll('img'),img=>img.decode()));
+      await Promise.all(Array.from(content.querySelectorAll('img'),img=>decodeImage(img).catch(()=>{})));
       const canvas=await paint(frame,{backgroundColor:'#faf6ed',scale:2,logging:false,
         ignoreElements:node=>node.id==='app'||node.tagName==='DIALOG'});
       return canvas.toDataURL('image/png');

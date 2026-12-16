@@ -3,53 +3,454 @@
  const K='hitoiki.records.2', A='hitoiki.ad.days', cache='hitoiki.public.config', $=s=>document.querySelector(s),main=$('#main'),sheet=$('#sheet');
  const langs=Object.keys(HLang.languages),detect=()=>HLang.detect(navigator.languages),read=(key,defaultValue)=>{try{return JSON.parse(localStorage.getItem(key))??defaultValue}catch{return defaultValue}};
  const saved=read(K,null),legacy=read('hitoiki-trial-v1',null);
- let needsSetup=!saved&&!(legacy?.v===1&&legacy.demo!==true&&Number.isFinite(legacy.start)&&legacy.rates?.length);
- let s=saved||Records.migrate(legacy,Date.now(),detect()),page='home',messageTimer,dayCheck='',opened=false;
+ const legacyValid=!!(legacy?.v===1&&legacy.demo!==true&&Number.isFinite(legacy.start)&&legacy.rates?.length);
+ const wasSetupDone=(()=>{try{return localStorage.getItem('hitoiki.setupDone')==='1'}catch{return false}})();
+ let localCandidate=null;try{if(saved)localCandidate=Records.validated(saved,Date.now(),langs)}catch{localCandidate=null}
+ let needsSetup=!localCandidate&&!legacyValid;
+ let s=localCandidate||(legacyValid?Records.migrate(legacy,Date.now(),detect()):Records.fresh(Date.now(),detect())),page='home',messageTimer,dayCheck='',opened=false;
  const basics=sceneNames.flatMap((name,i)=>['morning','day','evening','night'].map(phase=>{const id=String(i+1).padStart(3,'0')+'-'+phase;return {id,phase,name,url:'/scenes/'+id+'.webp'}}));
  let lastRefresh = 0, archiveCache = {}, angelPending = false;
  let autoId='',timePhase='',sceneKey='',smokeLock=0,clockStats,statKey='',achQueue=[];
  const SUPPORT_EMAIL='hitoiki@muse.ai';
  const cap=()=>globalThis.Capacitor?.Plugins||{};
+ // Compatibility fallbacks for older WebViews (structuredClone /
+ // Object.hasOwn / Array.prototype.at may be missing).
+ const hasOwn=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+ const cloneData=v=>typeof structuredClone==='function'?structuredClone(v):JSON.parse(JSON.stringify(v));
+ const lastItem=list=>list&&list.length?list[list.length-1]:undefined;
  const conf=()=>({catalog:basics,notices:[],board:false,sharing:true,support:true});
  const EK='hitoiki.entitlement';
  const storeCfg=()=>globalThis.HitoikiStoreConfig||{};
- let entitlement=(()=>{const e=read(EK,null);return e&&['monthly','lifetime'].includes(e.plan)?{plan:e.plan,expiresAt:Number(e.expiresAt)||0}:{plan:'free',expiresAt:0}})();
- const paid=()=>entitlement.plan==='lifetime'||(entitlement.plan==='monthly'&&entitlement.expiresAt>Date.now());
- const planOf=()=>paid()?entitlement.plan:'free';
- function setEntitlement(next){
-  const clean={plan:['monthly','lifetime'].includes(next?.plan)?next.plan:'free',expiresAt:Number(next?.expiresAt)||0};
-  const changed=clean.plan!==entitlement.plan||clean.expiresAt!==entitlement.expiresAt;
+ // Monthly subscription and lifetime ownership are tracked independently;
+ // when both are owned, lifetime takes precedence for display while the
+ // monthly subscription stays visible for cancellation management.
+ // Strict entitlement validation: a response must carry at least one
+ // authoritative field with the right type (boolean lifetime /
+ // monthlyActive, or a valid plan string). Empty objects and malformed
+ // payloads throw so callers keep the 'unknown' state instead of
+ // silently dropping the user to free.
+ function cleanEntitlement(next){
+  if(!next||typeof next!=='object'||Array.isArray(next))throw Error('invalid-entitlement');
+  const hasLifetime=typeof next.lifetime==='boolean';
+  const hasMonthly=typeof next.monthlyActive==='boolean';
+  const hasPlan=typeof next.plan==='string'&&['free','monthly','lifetime'].includes(next.plan);
+  if(!hasLifetime&&!hasMonthly&&!hasPlan)throw Error('invalid-entitlement');
+  if(next.lifetime!=null&&!hasLifetime)throw Error('invalid-entitlement');
+  if(next.monthlyActive!=null&&!hasMonthly)throw Error('invalid-entitlement');
+  if(next.plan!=null&&!hasPlan)throw Error('invalid-entitlement');
+  // Contradictory payloads (e.g. lifetime:true with plan:'free') are
+  // rejected outright instead of being resolved by precedence.
+  if(hasPlan&&hasLifetime&&(next.plan==='lifetime')!==next.lifetime)throw Error('invalid-entitlement');
+  if(hasPlan&&hasMonthly&&next.monthlyActive&&next.plan==='free')throw Error('invalid-entitlement');
+  if(hasPlan&&hasMonthly&&!next.monthlyActive&&next.plan==='monthly')throw Error('invalid-entitlement');
+  const numField=v=>{if(v==null)return 0;const n=Number(v);if(!Number.isFinite(n)||n<0)throw Error('invalid-entitlement');return n};
+  const lifetime=hasLifetime?next.lifetime:next.plan==='lifetime';
+  const monthlyActive=hasMonthly?next.monthlyActive:next.plan==='monthly';
+  const monthlyExpiresAt=next.monthlyExpiresAt!=null?numField(next.monthlyExpiresAt):(next.plan==='monthly'?numField(next.expiresAt):0);
+  const plan=lifetime?'lifetime':monthlyActive?'monthly':'free';
+  return{plan,lifetime,monthlyActive,monthlyExpiresAt,expiresAt:lifetime?0:monthlyExpiresAt,fetchedAt:numField(next.fetchedAt),lastTransactionId:typeof next.lastTransactionId==='string'?next.lastTransactionId:''};
+ }
+ // Product identifiers may arrive as "productId:basePlanId"; match on the
+ // product part everywhere (price fetch, price display, purchase result).
+ function matchProductId(pid,target){
+  if(!pid||!target)return false;
+  const id=String(pid);
+  return id===target||id.split(':')[0]===target;
+ }
+ function normalizeProductId(pid){return String(pid||'').split(':')[0]}
+ let entitlement;
+ try{entitlement=cleanEntitlement(read(EK,null))}catch{entitlement={plan:'free',lifetime:false,monthlyActive:false,monthlyExpiresAt:0,expiresAt:0,fetchedAt:0,lastTransactionId:''}}
+ // 'unknown' until a fetch succeeds this session; a failed fetch never
+ // flips the state to free. Ads require the confirmed 'free' state.
+ let entitlementState='unknown',entitlementGen=0,entitlementRetryTimer=null,lastEntitlementFetch=0;
+ const paid=()=>entitlement.lifetime||(entitlement.monthlyActive&&entitlement.monthlyExpiresAt>Date.now());
+ const planOf=()=>entitlement.lifetime?'lifetime':paid()?'monthly':'free';
+ // The retry timer is owned here: a fresh refresh supersedes a pending
+ // retry, an applied result makes it unnecessary, and reset / page
+ // hide cancel it outright. Scheduling always goes through
+ // scheduleEntitlementRetry so two retries can never stack up.
+ function clearEntitlementRetry(){if(entitlementRetryTimer){clearTimeout(entitlementRetryTimer);entitlementRetryTimer=null}}
+ function scheduleEntitlementRetry(){
+  clearEntitlementRetry();
+  entitlementRetryTimer=setTimeout(()=>{entitlementRetryTimer=null;if(!document.hidden)refreshEntitlement()},30000);
+ }
+ // Generation issuing lives only in this section: refreshEntitlement
+ // takes the next generation for its fetch, and applyEntitlement
+ // applies a purchase/restore result as the newest generation. No
+ // caller touches entitlementGen directly.
+ function nextEntitlementGen(){return ++entitlementGen}
+ function applyEntitlement(next){return setEntitlement(next,nextEntitlementGen())}
+ // Every asynchronous entitlement result carries the generation it was
+ // issued under. A result older than the newest applied generation is
+ // dropped here, so no async path (refresh, purchase, restore, late
+ // bridge results) can overwrite fresher state with a stale response.
+ // A null generation is the initial cached load at boot: it applies
+ // without touching the generation or the fetched-at stamp.
+ function setEntitlement(next,gen){
+  if(gen!=null&&gen<entitlementGen)return false;
+  const clean=cleanEntitlement(next);
+  if(gen!=null){entitlementGen=gen;clean.fetchedAt=Date.now();clearEntitlementRetry()}
+  const changed=clean.plan!==entitlement.plan||clean.lifetime!==entitlement.lifetime||clean.monthlyActive!==entitlement.monthlyActive||clean.monthlyExpiresAt!==entitlement.monthlyExpiresAt;
   entitlement=clean;
   try{localStorage.setItem(EK,JSON.stringify(clean))}catch{}
   try{cap().Preferences?.set({key:EK,value:JSON.stringify(clean)})}catch{}
   if(changed&&!needsSetup)render();
+  return true;
  }
+ function confirmEntitlementState(){const next=paid()?'paid':'free';if(entitlementState!==next){entitlementState=next;try{updateBanner()}catch{}}}
  function billing(){
   const rc=cap().Purchases;
   const rcKey=(()=>{const k=storeCfg().revenueCatApiKey;if(typeof k==='string')return k;const platform=globalThis.Capacitor?.getPlatform?.()||'android';return k?.[platform]||''})();
   if(rc&&rcKey){
    const entId=storeCfg().entitlementId||'premium';
-   const fromInfo=info=>{const e=info?.entitlements?.active?.[entId];if(!e)return{plan:'free',expiresAt:0};return{plan:String(e.productIdentifier||'').includes('lifetime')?'lifetime':'monthly',expiresAt:e.expirationDate?Date.parse(e.expirationDate)||0:0}};
+   const matchProduct=matchProductId;
+   const fromInfo=info=>{
+    // A missing/malformed customer info is a failed fetch, never a
+    // free-plan entitlement.
+    if(!info||typeof info!=='object'||Array.isArray(info))throw Error('invalid-entitlement');
+    if(!info.entitlements||typeof info.entitlements!=='object')throw Error('invalid-entitlement');
+    const p=storeCfg().products||{},subs=Array.isArray(info.activeSubscriptions)?info.activeSubscriptions:[],e=info.entitlements.active?.[entId];
+    const monthlyActive=subs.some(id=>matchProduct(id,p.monthly))||matchProduct(e?.productIdentifier,p.monthly);
+    const lifetime=matchProduct(e?.productIdentifier,p.lifetime);
+    const expirations=info.allExpirationDates&&typeof info.allExpirationDates==='object'?info.allExpirationDates:{};
+    let monthlyExpiresAt=0;
+    for(const [id,when] of Object.entries(expirations))if(matchProduct(id,p.monthly))monthlyExpiresAt=Date.parse(when)||0;
+    if(!monthlyExpiresAt&&matchProduct(e?.productIdentifier,p.monthly)&&e?.expirationDate)monthlyExpiresAt=Date.parse(e.expirationDate)||0;
+    return{lifetime,monthlyActive,monthlyExpiresAt,lastTransactionId:typeof e?.latestPurchaseDate==='string'?e.latestPurchaseDate:''}
+   };
    let productCache=null;
-   async function fetchProducts(){const p=storeCfg().products||{};const ids=[p.monthly,p.lifetime,...(p.support||[])].filter(Boolean);const r=await rc.getProducts({productIdentifiers:ids});productCache=r.products||[];return productCache}
+   async function fetchProducts(){const p=storeCfg().products||{},subs=[p.monthly].filter(Boolean),nons=[p.lifetime,...(p.support||[])].filter(Boolean);let list=[];if(subs.length){const r=await rc.getProducts({productIdentifiers:subs,type:'SUBSCRIPTION'});list=list.concat(r.products||[])}if(nons.length){const r=await rc.getProducts({productIdentifiers:nons,type:'NON_SUBSCRIPTION'});list=list.concat(r.products||[])}productCache=list;return productCache}
    return{
     async init(){await rc.configure({apiKey:rcKey})},
     async getEntitlement(){const r=await rc.getCustomerInfo();return fromInfo(r.customerInfo)},
     async getProducts(){const list=await fetchProducts();return list.map(x=>({id:x.identifier,priceText:x.priceString||'',price:x.price,currency:x.currencyCode}))},
-    async purchase(productId){const list=productCache||await fetchProducts();const product=list.find(x=>x.identifier===productId);if(!product)throw Error('unavailable');const r=await rc.purchaseStoreProduct({product});return fromInfo(r.customerInfo)},
-    async restore(){const r=await rc.restorePurchases();return fromInfo(r.customerInfo)}
+    async purchase(productId,requestId){const list=productCache||await fetchProducts();const product=list.find(x=>matchProduct(x.identifier,productId));if(!product)throw Error('unavailable');const r=await rc.purchaseStoreProduct({product});const ent=fromInfo(r.customerInfo);ent.transactionId=r?.transaction?.transactionIdentifier||r?.transaction?.id||'';ent.productId=r?.productIdentifier||product.identifier||'';ent.state='completed';ent.requestId=requestId;return ent},
+    async restore(requestId){const r=await rc.restorePurchases();const ent=fromInfo(r.customerInfo);ent.requestId=requestId;return ent}
    }
   }
   return cap().HitoikiBilling||null;
  }
- let billingReady=null;
- function billingInit(){if(!billingReady){const b=billing();billingReady=b?(async()=>{try{await b.init?.();setEntitlement(await b.getEntitlement())}catch{}})():Promise.resolve()}return billingReady}
- async function getProducts(){const b=billing();if(!b)return null;await billingInit();try{return await b.getProducts()}catch{return null}}
- async function purchase(productId){const b=billing();if(!b)throw Error('unavailable');await billingInit();const e=await b.purchase(productId);setEntitlement(e);return e}
- async function restorePurchases(){const b=billing();if(!b)throw Error('unavailable');await billingInit();const e=await b.restore();setEntitlement(e);return e}
- const ADCFG={bannerDay:1,launchDay:1,returnDay:1,minIntervalMinutes:1,dailyCap:999};
- let adsReady=null,shareReturnPending=false,shareReturnAt=0;
+ let billingReady=null,purchaseBusy=false,purchaseSeq=0,purchasePendingCheck=false;
+ // Purchase request IDs combine the time, a per-session counter and
+ // random bits, so an ID issued before an app restart can never
+ // collide with one issued after it (late native results are judged
+ // by ID, possibly across restarts of the confirmation flow).
+ function nextPurchaseRequestId(){
+  let rand='';
+  try{const buf=new Uint8Array(6);crypto.getRandomValues(buf);rand=[...buf].map(b=>b.toString(16).padStart(2,'0')).join('')}catch{rand=Math.floor(Math.random()*1e12).toString(36)}
+  return 'p'+Date.now().toString(36)+'-'+(++purchaseSeq)+'-'+rand;
+ }
+ // While a purchase/restore result is being confirmed, purchaseConfirm
+ // holds the flow state; purchasePendingCheck mirrors it for the UI.
+ // lastPurchaseOutcome records the settled determination so the plan
+ // screen can judge support purchases (consumables) by their own
+ // transaction instead of by entitlement.
+ let purchaseConfirm=null,lastPurchaseOutcome=null;
+ function billingInit(){if(!billingReady){const b=billing();if(!b){billingReady=Promise.resolve()}else billingReady=(async()=>{try{await b.init?.()}catch{billingReady=null;throw Error('billing-init-failed')}})()}return billingReady}
+ // Generation guard: only the newest refresh may apply its result, so a
+ // slow stale response can never overwrite a fresher one. Failures keep
+ // the last confirmed state and retry with backoff; they never mark the
+ // user as free.
+ async function refreshEntitlement(){
+  const b=billing();if(!b)return entitlement;
+  // A new fetch supersedes any pending retry; a failure of this fetch
+  // schedules a fresh one below. A successful apply clears it again
+  // inside setEntitlement.
+  clearEntitlementRetry();
+  const gen=nextEntitlementGen();lastEntitlementFetch=Date.now();
+  try{
+   await billingInit();
+   const next=await b.getEntitlement();
+   if(setEntitlement(next,gen))confirmEntitlementState();
+  }catch{
+   if(gen===entitlementGen)scheduleEntitlementRetry();
+  }
+  return entitlement;
+ }
+ async function getProducts(){
+  const b=billing();if(!b)return null;
+  try{
+   await billingInit();
+   const list=await b.getProducts();
+   if(!Array.isArray(list))return list;
+   // Normalize identifiers once here (drop any ":basePlanId" suffix) so
+   // price display and purchase matching all use the same product ID.
+   return list.map(x=>x&&typeof x==='object'?{...x,id:normalizeProductId(x.id||x.identifier||x.productId||''),rawId:x.id||x.identifier||''}:x);
+  }catch{return null}
+ }
+ function withTimeout(promise){return Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('timeout')),120000))])}
+ // A purchase/restore result is only ever judged when it carries the
+ // request ID of the call that issued it. A missing, mismatched, or
+ // wrongly-typed ID means the result cannot be attributed to this
+ // purchase and must never count as success on any path.
+ function validRequestId(e,requestId){
+  if(!e||typeof e!=='object')return false;
+  const id=e.requestId;
+  if(typeof id!=='number'&&typeof id!=='string')return false;
+  return String(id)===String(requestId);
+ }
+ // Support (consumable) purchases are judged per transaction: the result
+ // must carry the matching request ID, a matching product ID, a
+ // transaction ID, and an explicit completed state. Anything else is
+ // unverified — never a success.
+ function verifySupportResult(e,productId,requestId){
+  if(!e||typeof e!=='object')throw Error('unverified');
+  if(e.cancelled||e.state==='cancelled'||e.state==='canceled')throw Error('cancelled');
+  if(!validRequestId(e,requestId))throw Error('unverified');
+  const pid=e.productId||e.productIdentifier||'';
+  if(!pid||!matchProductId(pid,productId))throw Error('unverified');
+  const tx=e.transactionId||e.transactionIdentifier||'';
+  if(!tx)throw Error('unverified');
+  if(!e.state||!['completed','purchased','success','succeeded'].includes(String(e.state).toLowerCase()))throw Error('unverified');
+  return String(tx);
+ }
+ function entitlementConfirms(kind,startedAt){
+  if(entitlement.fetchedAt<startedAt-2000)return false;
+  if(kind==='lifetime')return entitlement.lifetime;
+  if(kind==='monthly')return entitlement.monthlyActive&&entitlement.monthlyExpiresAt>Date.now();
+  return paid();
+ }
+ // Confirmation after a purchase/restore timeout (or an unconfirmed
+ // immediate result). The verifying state is held until the outcome is
+ // determined — a successful entitlement fetch alone never ends it:
+ //  - monthly/lifetime: success when a post-start fetch confirms the
+ //    entitlement; failure when the raw call settles as an error and a
+ //    final fetch still does not confirm, or at the deadline.
+ //  - support: success only from the raw call's verified transaction
+ //    (including a late bridge result recorded by request ID); a
+ //    timeout without that proof is a failure, never a success.
+ //  - restore: settled when a post-start fetch succeeds (the plan may
+ //    legitimately be free) or the raw call resolves validly.
+ // New purchases are refused while a confirmation is running.
+ let purchaseCheckTimer=null;
+ // Purchases whose confirmation hit the 5-minute deadline keep a
+ // per-request-ID watcher: a native result that arrives afterwards
+ // (recorded by the bridge under its request ID, or a raw promise
+ // settling late) is still judged, updates the entitlement, and
+ // reaches the user as a toast. Watchers are keyed by request ID,
+ // so a later purchase never overwrites an earlier one's sink.
+ let latePurchaseWatchers=new Map();
+ async function processLatePurchaseResult(watcher,settled){
+  if(!settled.ok)return; // determined failure: already reported at the deadline
+  const e=settled.value;
+  if(!validRequestId(e,watcher.requestId))return;
+  if(watcher.kind==='support'){
+   let tx;try{tx=verifySupportResult(e,watcher.productId,watcher.requestId)}catch{return}
+   await refreshEntitlement();
+   lastPurchaseOutcome={kind:'support',productId:watcher.productId,status:'success',transactionId:tx,at:Date.now()};
+   notify(t('supportThanks'));if(!needsSetup)render();return;
+  }
+  try{if(applyEntitlement(e))confirmEntitlementState()}catch{return}
+  await refreshEntitlement();
+  if(watcher.kind==='restore'){
+   lastPurchaseOutcome={kind:'restore',productId:'',status:'success',transactionId:'',at:Date.now()};
+   notify(t(paid()?'restoreDone':'restoreNone'));
+  }else{
+   if(!entitlementConfirms(watcher.kind,watcher.startedAt))return;
+   lastPurchaseOutcome={kind:watcher.kind,productId:watcher.productId,status:'success',transactionId:'',at:Date.now()};
+   notify(t('purchaseThanks'));
+  }
+  if(!needsSetup)render();
+ }
+ function settleLateWatcher(state,settled){
+  const watcher=latePurchaseWatchers.get(state.requestId);
+  if(!watcher)return;
+  latePurchaseWatchers.delete(state.requestId);
+  processLatePurchaseResult(watcher,settled).catch(()=>{});
+ }
+ function checkLatePurchaseWatchers(){
+  if(!latePurchaseWatchers.size)return;
+  const now=Date.now();
+  for(const [requestId,watcher] of [...latePurchaseWatchers]){
+   if(now>watcher.expiresAt){latePurchaseWatchers.delete(requestId);continue}
+   let r=null;
+   try{const map=globalThis.__hitoikiPurchaseResults;r=map&&map[requestId];if(r)delete map[requestId]}catch{}
+   if(r)settleLateWatcher(watcher,r.error?{ok:false,error:Error(String(r.error))}:{ok:true,value:r});
+  }
+ }
+ function startPurchaseConfirmation(flow){
+  purchasePendingCheck=true;
+  const state={...flow,rawSettled:null,deadline:flow.startedAt+5*60*1000};
+  purchaseConfirm=state;
+  if(purchaseCheckTimer)clearTimeout(purchaseCheckTimer);
+  const finish=(outcome,watchLate)=>{
+   if(purchaseConfirm!==state)return;
+   purchaseConfirm=null;purchasePendingCheck=false;
+   if(purchaseCheckTimer){clearTimeout(purchaseCheckTimer);purchaseCheckTimer=null}
+   lastPurchaseOutcome={kind:state.kind,productId:state.productId||'',status:outcome.status,transactionId:outcome.transactionId||'',at:Date.now()};
+   if(watchLate)latePurchaseWatchers.set(state.requestId,{kind:state.kind,productId:state.productId||'',requestId:state.requestId,startedAt:state.startedAt,expiresAt:Date.now()+24*60*60*1000});
+   if(!needsSetup)render();
+  };
+  const lateBridgeResult=()=>{
+   try{const map=globalThis.__hitoikiPurchaseResults;const r=map&&map[state.requestId];if(r){delete map[state.requestId];return r}}catch{}
+   return null;
+  };
+  const evaluate=async(final)=>{
+   if(purchaseConfirm!==state)return;
+   const late=lateBridgeResult();
+   if(late&&!state.rawSettled)state.rawSettled=late.error?{ok:false,error:Error(String(late.error))}:{ok:true,value:late};
+   const raw=state.rawSettled;
+   if(raw&&raw.ok){
+    const e=raw.value;
+    if(!validRequestId(e,state.requestId)){
+     // Unattributable result: never a success. Support purchases have
+     // no other proof and fail here; plan purchases and restores keep
+     // verifying against entitlement fetches until the deadline.
+     if(state.kind==='support'){finish({status:e&&(e.cancelled||e.state==='cancelled'||e.state==='canceled')?'cancelled':'failed'});return}
+    }else if(state.kind==='support'){
+     try{const tx=verifySupportResult(e,state.productId,state.requestId);await refreshEntitlement();finish({status:'success',transactionId:tx});return}
+     catch(error){finish({status:error?.message==='cancelled'?'cancelled':'failed'});return}
+    }else{
+     try{if(applyEntitlement(e))confirmEntitlementState()}catch{}
+     if(state.kind==='restore'){finish({status:'success'});return}
+     if(entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
+    }
+   }
+   if(state.kind!=='support'&&entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
+   // A restore settles on a fetch that completed during this
+   // confirmation — a fetch from before the restore started cannot
+   // prove what the restore synced.
+   if(state.kind==='restore'&&state.refreshed&&entitlementState!=='unknown'){finish({status:'success'});return}
+   if(raw&&!raw.ok){
+    const msg=String(raw.error?.message||'');
+    if(msg!=='timeout'){
+     // The raw call determined an error; one final fetch decides
+     // whether the purchase still went through (plan purchases only).
+     if(state.kind==='monthly'||state.kind==='lifetime'){
+      await refreshEntitlement();
+      if(entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
+     }
+     finish({status:/cancel/i.test(msg)?'cancelled':'failed'});return;
+    }
+   }
+   if(final){finish({status:'failed'},true);return}
+   if(purchaseCheckTimer)clearTimeout(purchaseCheckTimer);
+   purchaseCheckTimer=setTimeout(step,8000);
+  };
+  const step=async()=>{
+   if(purchaseConfirm!==state)return;
+   await refreshEntitlement();
+   state.refreshed=true;
+   await evaluate(Date.now()>=state.deadline);
+  };
+  if(state.rawPromise){
+   state.rawPromise.then(
+    value=>{if(!state.rawSettled)state.rawSettled={ok:true,value};if(purchaseConfirm===state)evaluate(false);else settleLateWatcher(state,{ok:true,value})},
+    error=>{if(!state.rawSettled)state.rawSettled={ok:false,error};if(purchaseConfirm===state)evaluate(false);else settleLateWatcher(state,{ok:false,error})}
+   );
+  }
+  // The first confirmation poll waits a few seconds instead of firing
+  // a network fetch immediately: the raw call settling (handled above)
+  // is new information, but an instant poll right after a timeout
+  // only wastes a request, especially while offline.
+  purchaseCheckTimer=setTimeout(step,3000);
+ }
+ async function purchase(productId){
+  if(purchaseBusy||purchaseConfirm)throw Error('busy');
+  const b=billing();if(!b)throw Error('unavailable');
+  purchaseBusy=true;updateBanner();
+  const requestId=nextPurchaseRequestId();
+  const startedAt=Date.now();
+  const p=storeCfg().products||{};
+  const kind=productId===p.lifetime?'lifetime':productId===p.monthly?'monthly':(p.support||[]).includes(productId)?'support':'monthly';
+  try{
+   await billingInit();
+   const raw=b.purchase(productId,requestId);
+   let e;
+   try{e=await withTimeout(raw)}
+   catch(error){
+    if(error?.message==='timeout'){
+     // A timeout is neither success nor failure: stay in the
+     // verifying state until the outcome is determined, and report
+     // that state to the caller as a result instead of an exception.
+     startPurchaseConfirmation({kind,productId,requestId,startedAt,rawPromise:raw});
+     return {status:'verifying',kind,productId};
+    }
+    throw error;
+   }
+   if(!validRequestId(e,requestId)){
+    // The result cannot be attributed to this purchase. Support
+    // purchases fail outright; plan purchases keep verifying against
+    // entitlement fetches, which are independent proof.
+    if(kind==='support')throw Error('unverified');
+    startPurchaseConfirmation({kind,productId,requestId,startedAt,rawPromise:Promise.resolve(e)});
+    return {status:'verifying',kind,productId};
+   }
+   if(kind==='support'){
+    const tx=verifySupportResult(e,productId,requestId);
+    await refreshEntitlement();
+    lastPurchaseOutcome={kind,productId,status:'success',transactionId:tx,at:Date.now()};
+    return {...entitlement,supportVerified:true,transactionId:tx,productId};
+   }
+   if(applyEntitlement(e))confirmEntitlementState();
+   if(!entitlementConfirms(kind,startedAt)){
+    await refreshEntitlement();
+    if(!entitlementConfirms(kind,startedAt)){
+     startPurchaseConfirmation({kind,productId,requestId,startedAt,rawPromise:Promise.resolve(e)});
+     return {status:'verifying',kind,productId};
+    }
+   }
+   lastPurchaseOutcome={kind,productId,status:'success',transactionId:'',at:Date.now()};
+   return entitlement;
+  }finally{purchaseBusy=false;updateBanner()}
+ }
+ async function restorePurchases(){
+  if(purchaseBusy||purchaseConfirm)throw Error('busy');
+  const b=billing();if(!b)throw Error('unavailable');
+  purchaseBusy=true;updateBanner();
+  const requestId=nextPurchaseRequestId();
+  const startedAt=Date.now();
+  try{
+   await billingInit();
+   const raw=b.restore(requestId);
+   let e;
+   try{e=await withTimeout(raw)}
+   catch(error){
+    if(error?.message==='timeout'){
+     startPurchaseConfirmation({kind:'restore',productId:'',requestId,startedAt,rawPromise:raw});
+     return {status:'verifying',kind:'restore',productId:''};
+    }
+    throw error;
+   }
+   if(!validRequestId(e,requestId)){
+    // Same rule as purchases: an unattributable restore result is
+    // not a success; verification continues against fresh fetches.
+    startPurchaseConfirmation({kind:'restore',productId:'',requestId,startedAt,rawPromise:Promise.resolve(e)});
+    return {status:'verifying',kind:'restore',productId:''};
+   }
+   if(applyEntitlement(e))confirmEntitlementState();
+   lastPurchaseOutcome={kind:'restore',productId:'',status:'success',transactionId:'',at:Date.now()};
+   return entitlement;
+  }finally{purchaseBusy=false;updateBanner()}
+ }
+ const ADCFG={bannerDay:1,launchDay:1,returnDay:1,minIntervalMinutes:3,dailyCap:999};
+ let adsReady=null,shareReturnPending=false,shareReturnAt=0,consentOk=false,adShowing=false,bannerShown=false,visibleSeconds=0,videoShown=false,videoAttempting=false,videoAttempts=0;
+ // The 1-minute video becomes eligible after 60 visible seconds but is
+ // only shown at a natural break (navigation, returning home, closing a
+ // dialog, finishing a share). App Open ads are preloaded and shown
+ // only when ready before the main screen becomes interactive.
+ let videoReady=false,appOpenReady=false,appOpenPreloading=false,bootInteractive=false;
  function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
+ // App Open load/show results from the native side are dispatched
+ // by request ID (window.__hitoikiAppOpenLoad(loaded, requestId) /
+ // window.__hitoikiAppOpen(shown, requestId)), so a slow result
+ // from an earlier attempt can never settle a later one. Readiness
+ // is only ever the native load callback confirming success — the
+ // presence of a show API never counts as loaded.
+ const appOpenLoadCallbacks=new Map(),appOpenShowCallbacks=new Map();
+ function installAppOpenDispatchers(){
+  globalThis.__hitoikiAppOpenLoad=(loaded,rid)=>{const cb=appOpenLoadCallbacks.get(String(rid));if(cb){appOpenLoadCallbacks.delete(String(rid));cb(loaded===true||loaded==='true')}};
+  globalThis.__hitoikiAppOpen=(shown,rid)=>{const cb=appOpenShowCallbacks.get(String(rid));if(cb){appOpenShowCallbacks.delete(String(rid));cb(shown===true||shown==='true')}};
+ }
+ function appOpenNativeCall(invoke,callbacks,prefix,timeoutMs){
+  return new Promise(resolve=>{
+   const rid=prefix+'-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e9).toString(36);
+   const timer=setTimeout(()=>{callbacks.delete(rid);resolve(false)},timeoutMs);
+   callbacks.set(rid,v=>{clearTimeout(timer);resolve(v===true)});
+   try{const r=invoke(rid);if(r&&typeof r.catch==='function')r.catch(()=>{callbacks.delete(rid);clearTimeout(timer);resolve(false)})}
+   catch{callbacks.delete(rid);clearTimeout(timer);resolve(false)}
+  });
+ }
  function adsPlugin(){
   const admob=cap().AdMob;
   if(admob){
@@ -58,72 +459,423 @@
    return{
     async init(){
      await admob.initialize({initializeForTesting:!storeCfg().admobProduction});
-     try{const info=await admob.requestConsentInfo();if(info?.isConsentFormAvailable&&info.status==='REQUIRED')await admob.showConsentForm()}catch{}
+     let info=await admob.requestConsentInfo();
+     if(info?.isConsentFormAvailable&&info.status==='REQUIRED'){await admob.showConsentForm();info=await admob.requestConsentInfo()}
+     consentOk=typeof info?.canRequestAds==='boolean'?info.canRequestAds:info?.status==='OBTAINED'||info?.status==='NOT_REQUIRED';
     },
-    async showBanner(){await admob.showBanner({adId:ids.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:safeAreaBottom()})},
+    async showBanner(){if(!consentOk)return;await admob.showBanner({adId:ids.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:safeAreaBottom()})},
     async hideBanner(){try{await admob.removeBanner()}catch{try{await admob.hideBanner()}catch{}}},
-    async showInterstitial(){await admob.prepareInterstitial({adId:ids.interstitial});await admob.showInterstitial();return true},
+    async showInterstitial(kind,beforeShow){if(!consentOk)return false;await admob.prepareInterstitial({adId:kind==='video'?(ids.interstitialVideo||ids.interstitial):ids.interstitial});if(beforeShow&&!beforeShow())return false;await admob.showInterstitial();return true},
+    // App Open goes through the custom native plugin when present
+    // (Android shipping build): real SDK load/show with request-ID
+    // callbacks. The community plugin's App Open methods are the
+    // fallback (iOS), still gated on its loaded check.
+    async preloadAppOpen(){
+     if(!consentOk||!ids.appOpen)return false;
+     const native=cap().HitoikiAppOpen;
+     if(native&&typeof native.preloadAppOpenWithRequest==='function'){
+      installAppOpenDispatchers();
+      return appOpenNativeCall(rid=>native.preloadAppOpenWithRequest({adId:ids.appOpen,requestId:rid}),appOpenLoadCallbacks,'appopen-load',10000);
+     }
+     if(typeof admob.loadAppOpen!=='function'||typeof admob.showAppOpen!=='function')return false;
+     await admob.loadAppOpen({adId:ids.appOpen});const loaded=await admob.isAppOpenLoaded();return loaded?.value===true;
+    },
+    async showAppOpen(beforeShow){
+     if(!consentOk||!ids.appOpen)return false;
+     const native=cap().HitoikiAppOpen;
+     if(native&&typeof native.showAppOpenWithRequest==='function'){
+      installAppOpenDispatchers();
+      if(beforeShow&&!beforeShow())return false;
+      return appOpenNativeCall(rid=>native.showAppOpenWithRequest({requestId:rid}),appOpenShowCallbacks,'appopen',30000);
+     }
+     if(typeof admob.showAppOpen!=='function')return false;
+     if(typeof admob.isAppOpenLoaded==='function'){const loaded=await admob.isAppOpenLoaded();if(loaded?.value!==true)return false}
+     if(beforeShow&&!beforeShow())return false;await admob.showAppOpen();return true;
+    },
     async showPrivacyOptions(){await admob.showPrivacyOptionsForm()},
     async privacyOptionsRequired(){try{const info=await admob.requestConsentInfo();return info?.privacyOptionsRequirementStatus==='REQUIRED'}catch{return false}}
    }
   }
-  return cap().HitoikiAds||null;
+  const bridge=cap().HitoikiAds;
+  if(bridge)return{
+   async init(){await bridge.init?.();consentOk=typeof bridge.canRequestAds==='function'?bridge.canRequestAds()===true:false},
+   async showBanner(){await bridge.showBanner?.()},
+   async hideBanner(){await bridge.hideBanner?.()},
+   async showInterstitial(kind,beforeShow){if(beforeShow&&!beforeShow())return false;return bridge.showInterstitial(kind)},
+   async preloadAppOpen(){if(typeof bridge.preloadAppOpen==='function')return bridge.preloadAppOpen();return false},
+   async showAppOpen(beforeShow){if(typeof bridge.showAppOpen!=='function')return false;if(beforeShow&&!beforeShow())return false;return bridge.showAppOpen()},
+   async showPrivacyOptions(){await bridge.showPrivacyOptions?.()},
+   async privacyOptionsRequired(){return bridge.privacyOptionsRequired?bridge.privacyOptionsRequired():false}
+  };
+  return null;
  }
- function adsInit(){if(!adsReady){const a=adsPlugin();adsReady=a?(async()=>{try{await a.init()}catch{}})():Promise.resolve()}return adsReady}
+ function adsInit(){if(!adsReady){const a=adsPlugin();adsReady=a?(async()=>{try{await a.init()}catch{consentOk=false;adsReady=null}})():(consentOk=false,Promise.resolve())}return adsReady}
+ // Re-confirm the native ad-request permission right before loading ads;
+ // a completed bridge init alone never counts as consent.
+ function refreshConsent(){const bridge=cap().HitoikiAds;if(bridge&&typeof bridge.canRequestAds==='function'){try{consentOk=bridge.canRequestAds()===true}catch{consentOk=false}}return consentOk}
  function adDay(){const cal=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());return 1+Math.floor((cal(new Date())-cal(new Date(s.first)))/Records.DAY)}
- function adEligible(kind){if(needsSetup||paid()||!adsPlugin())return false;const day=adDay();return kind==='banner'?day>=ADCFG.bannerDay:kind==='launch'?day>=ADCFG.launchDay:day>=ADCFG.returnDay}
+ function adEligible(kind){if(needsSetup||entitlementState!=='free'||paid()||purchaseBusy||!adsPlugin())return false;const day=adDay();return kind==='banner'?day>=ADCFG.bannerDay:kind==='launch'?day>=ADCFG.launchDay:day>=ADCFG.returnDay}
  async function maybeInterstitial(kind){
-  if(!adEligible(kind)||sheet.open||document.hidden)return;
-  const now=Date.now(),day=new Date(now).toLocaleDateString('en-CA'),a=read(A,{});
-  if(now-(a.last||0)<60000*ADCFG.minIntervalMinutes||(day===a.day?a.n:0)>=ADCFG.dailyCap)return;
-  const ads=adsPlugin();if(!ads)return;
-  try{await adsInit();const shown=await ads.showInterstitial(kind);if(shown)localStorage.setItem(A,JSON.stringify({last:now,day,n:(a.day===day?a.n:0)+1}))}catch{}
+  if(needsSetup||dataBusy()||entitlementState!=='free'||paid()||purchaseBusy||document.hidden||document.querySelector('dialog[open]')||adShowing||!adsPlugin())return false;
+  if(!adEligible(kind))return false;
+  const a=read(A,{}),now=Date.now();
+  if(now-(a.last||0)<60000*ADCFG.minIntervalMinutes||(new Date(now).toLocaleDateString('en-CA')===a.day?a.n:0)>=ADCFG.dailyCap)return false;
+  adShowing=true;
+  try{
+   await adsInit();refreshConsent();
+   if(!consentOk||needsSetup||entitlementState!=='free'||paid()||purchaseBusy||document.hidden||document.querySelector('dialog[open]'))return false;
+   const ads=adsPlugin();if(!ads)return false;
+   const beforeShow=()=>!needsSetup&&entitlementState==='free'&&!paid()&&!purchaseBusy&&!document.hidden&&!document.querySelector('dialog[open]');
+   let shown=false;
+   if(kind==='launch'){
+    // Launch uses preloaded App Open ads only. If the preload was not
+    // ready before the main screen became interactive, this launch
+    // simply starts without an ad; a regular interstitial is never
+    // substituted, and a late preload is never popped over the UI.
+    if(!initialLaunchDone&&bootInteractive)return false;
+    if(!appOpenReady)return false;
+    appOpenReady=false;
+    if(ads.showAppOpen){try{shown=await ads.showAppOpen(beforeShow)}catch{shown=false}}
+    preloadAppOpen();
+   }else{
+    shown=await ads.showInterstitial(kind,beforeShow);
+   }
+   if(shown){const at=Date.now(),day=new Date(at).toLocaleDateString('en-CA');try{localStorage.setItem(A,JSON.stringify({last:at,day,n:(a.day===day?a.n:0)+1}))}catch{}return true}
+   return false;
+  }catch{return false}finally{adShowing=false}
+ }
+ let appOpenPreloadPromise=null,initialLaunchDone=false;
+ // Returns the in-flight preload promise so callers (boot) can await
+ // actual completion before judging readiness, instead of polling a
+ // flag that may flip after the decision point.
+ function preloadAppOpen(){
+  if(appOpenReady)return Promise.resolve(true);
+  if(appOpenPreloading&&appOpenPreloadPromise)return appOpenPreloadPromise;
+  const ads=adsPlugin();if(!ads||typeof ads.preloadAppOpen!=='function')return Promise.resolve(false);
+  appOpenPreloading=true;
+  appOpenPreloadPromise=adsInit().then(async()=>{
+   refreshConsent();
+   try{appOpenReady=consentOk?await ads.preloadAppOpen():false}catch{appOpenReady=false}
+   appOpenPreloading=false;
+   return appOpenReady;
+  }).catch(()=>{appOpenPreloading=false;appOpenReady=false;return false});
+  return appOpenPreloadPromise;
+ }
+ // A natural break in the user's flow: navigation, returning home,
+ // closing a dialog, or coming back from a share. The 1-minute video
+ // and the post-share interstitial are shown only here.
+ function naturalBreak(source){
+  if(videoReady&&!videoShown){tryVideoAd();return}
+  if(source==='share')maybeInterstitial('return');
  }
  function updateBanner(){
   const el=$('.adBanner');if(!el)return;
   const show=adEligible('banner');
   el.hidden=!show;el.textContent=show?t('banner'):'';
   const ads=adsPlugin();if(!ads)return;
-  if(show)adsInit().then(()=>ads.showBanner()).catch(()=>{});
-  else ads.hideBanner().catch(()=>{});
+  if(show){
+   if(bannerShown)return;
+   adsInit().then(async()=>{refreshConsent();if(adEligible('banner')&&consentOk&&!bannerShown){bannerShown=true;try{await ads.showBanner();if(!adEligible('banner')||paid()){bannerShown=false;ads.hideBanner().catch(()=>{})}}catch{bannerShown=false}}}).catch(()=>{bannerShown=false});
+  }else if(bannerShown){bannerShown=false;ads.hideBanner().catch(()=>{})}
  }
  const t=(key,vars)=>HLang.t(s.lang,key,vars);
  const money=v=>new Intl.NumberFormat(s.lang,{style:'currency',currency:s.currency,maximumFractionDigits:s.currency==='JPY'?0:2}).format(v||0);
  function notify(txt){const a=$('#toast');a.textContent=txt;a.hidden=false;clearTimeout(messageTimer);messageTimer=setTimeout(()=>a.hidden=true,3500)}
- function save(){
+ // One serialized queue for every durable write (save / delete / restore),
+ // so a pending save can never resurrect data after a delete or restore.
+ // Bumping storageGen discards queued saves from before a reset/restore.
+ // While resetting/restoring is set (from the moment the operation
+ // starts), record updates, saves and notification scheduling all stop;
+ // only the operation's own verified writes go through persistNow().
+ let prefSavePending=false,storageChain=Promise.resolve(),storageGen=0;
+ let resetting=false,restoring=false;
+ function dataBusy(){return resetting||restoring}
+ function enqueueStorage(op){storageChain=storageChain.then(op,op);return storageChain}
+ function queuePrefSave(){
+  // Never enqueue a preferences save while a reset/restore owns the
+  // data: it would run after the deletion and resurrect the records.
+  // The operation's own persistNow() performs the verified write.
+  if(dataBusy())return Promise.resolve();
+  prefSavePending=true;
+  const gen=storageGen;
+  return enqueueStorage(async()=>{
+   if(gen!==storageGen)return;
+   const pref=cap().Preferences;if(!pref){prefSavePending=false;return}
+   const value=JSON.stringify(s);
+   for(let attempt=0;attempt<3;attempt++){
+    if(gen!==storageGen)return;
+    try{await pref.set({key:K,value});prefSavePending=false;return}catch{if(attempt<2)await new Promise(r=>setTimeout(r,500))}
+   }
+   prefSavePending=true;
+  });
+ }
+ function writeNow(){
   archiveCache={};
+  s.updatedAt=Date.now();
   try{localStorage.setItem(K,JSON.stringify(s))}
   catch(error){const previous=read(K,null);if(previous){s=previous;statKey='';archiveCache={}}notify(t('backup')+' · '+(error.name||'Storage'));throw error}
-  try{cap().Preferences?.set({key:K,value:JSON.stringify(s)})}catch{}
-  statKey=''
+  statKey='';
+  queuePrefSave();
  }
- async function notifyNative(text){
+ function save(){
+  if(dataBusy())return;
+  writeNow();
+ }
+ // Durable write used by restore: localStorage plus a Preferences write
+ // that is read back and verified before the restore counts as done.
+ async function persistNow(){
+  archiveCache={};
+  s.updatedAt=Date.now();
+  const value=JSON.stringify(s);
+  localStorage.setItem(K,value);
+  statKey='';
+  const pref=cap().Preferences;
+  if(pref){
+   await pref.set({key:K,value});
+   const back=await pref.get({key:K});
+   if(back?.value!==value)throw Error('persist-failed');
+   prefSavePending=false;
+  }
+ }
+ // Notification IDs are stable per award so a scheduled notification and
+ // an immediate one for the same achievement can never both fire: the
+ // scheduled copy is cancelled before the immediate one is posted.
+ const NSCHED='hitoiki.notif.scheduled';
+ const NOTIF_IDS={best:2001,goal:2002};
+ function notifIdFor(kind,key){if(kind==='best')return NOTIF_IDS.best;if(kind==='goal')return NOTIF_IDS.goal;const bare=String(key||'').replace(/^trophy-/,'');const i=Records.milestones.indexOf(bare);return i>=0?1000+i:1500}
+ function scheduledMap(){const v=read(NSCHED,{});return v&&typeof v==='object'?v:{}}
+ function storeScheduledMap(map){try{localStorage.setItem(NSCHED,JSON.stringify(map))}catch{}}
+ // Every notification operation (schedule / cancel / immediate post /
+ // delivered sync) runs through one queue so they can never interleave.
+ let notifChain=Promise.resolve();
+ function enqueueNotif(op){notifChain=notifChain.then(op,op);return notifChain}
+ // One chain for the whole achievement pipeline (delivered-sync →
+ // judgement → announcement → schedule rebuild), declared here so
+ // scheduleAchievements and checkpoint share it.
+ let checkpointChain=Promise.resolve();
+ // Cancels are confirmed: map entries are only dropped for IDs whose
+ // cancellation succeeded, so a failed cancel is retried on the next
+ // rebuild instead of being forgotten.
+ // Native pending IDs, or null when the pending list cannot be
+ // read. The pending list is the confirmation source for both
+ // schedule and cancel: "the call resolved" alone never proves
+ // the native side registered or removed anything.
+ async function nativePendingIds(ln){
+  if(!ln||typeof ln.getPending!=='function')return null;
+  try{
+   const r=await ln.getPending();
+   const list=Array.isArray(r)?r:r?.notifications;
+   if(!Array.isArray(list))return null;
+   return new Set(list.map(n=>Number(n&&typeof n==='object'?n.id:n)).filter(Number.isFinite));
+  }catch{return null}
+ }
+ async function cancelScheduledNotificationsNow(ids){
+  const ln=cap().LocalNotifications;const map=scheduledMap();
+  let targets=ids||Object.keys(map).map(Number);
+  // Cancelling everything also covers native pending IDs missing
+  // from the map (e.g. registered by a schedule whose confirmation
+  // was lost), so no orphan can survive a rebuild or a reset.
+  if(!ids){
+   const pending=await nativePendingIds(ln);
+   if(pending)targets=[...new Set([...targets,...pending])];
+  }
+  if(!targets.length)return true;
+  // A cancel only counts when the native side confirms it. With no
+  // notification plugin (or no cancel API) there is nothing that
+  // could confirm, so pending targets are a failure, not a success.
+  if(!ln||typeof ln.cancel!=='function')return false;
+  let ok=true;
+  try{await ln.cancel({notifications:targets.map(id=>({id}))})}catch{ok=false}
+  if(ok){
+   // Confirm against the native pending list: every target must
+   // actually be gone. An unreadable pending list cannot confirm
+   // the cancel, so it is a failure the caller retries later.
+   const pending=await nativePendingIds(ln);
+   if(!pending||targets.some(id=>pending.has(Number(id))))ok=false;
+  }
+  if(ok){for(const id of targets)delete map[id];storeScheduledMap(map)}
+  return ok;
+ }
+ function cancelScheduledNotifications(ids){return enqueueNotif(()=>cancelScheduledNotificationsNow(ids))}
+ async function notifyNativeNow(text,kind,key){
   const ln=cap().LocalNotifications;
-  if(ln){try{const perm=await ln.checkPermissions();if(perm.display!=='granted')return;await ln.schedule({notifications:[{id:Date.now()%2147483647,title:t('appName'),body:text,schedule:{at:new Date(Date.now()+1000)}}]})}catch{}return}
+  const id=kind?notifIdFor(kind,key):Date.now()%2147483647;
+  if(ln){
+   try{
+    const perm=await ln.checkPermissions();if(perm.display!=='granted')return;
+    // Post the immediate notification only after the scheduled copy
+    // is confirmed cancelled; if the cancel cannot be confirmed the
+    // scheduled one may still fire, and posting now would double-
+    // notify. The next rebuild retries the cancel.
+    if(kind&&!await cancelScheduledNotificationsNow([id]))return;
+    await ln.schedule({notifications:[{id,title:t('appName'),body:text,schedule:{at:new Date(Date.now()+1000)}}]});
+   }catch{}
+   return;
+  }
   if(typeof Notification!=='undefined'&&Notification.permission==='granted')try{new Notification(t('appName'),{body:text})}catch{}
+ }
+ function notifyNative(text,kind,key){return enqueueNotif(()=>notifyNativeNow(text,kind,key))}
+ // The native side records every notification it actually delivered.
+ // On boot/return, delivered scheduled notifications are folded into
+ // seen/history here so checkpoint never announces them a second time.
+ // Three outcomes, kept distinct: 'success' (the native record was
+ // read; the list may legitimately be empty), 'unavailable' (no
+ // native record exists to read), and 'error' (the read failed or
+ // was malformed). Unavailable/error are never folded into an empty
+ // list: "cannot tell" must not look like "nothing was delivered".
+ async function fetchDeliveredNotifications(){
+  const ln=cap().LocalNotifications;
+  if(!ln||typeof ln.getDeliveredNotifications!=='function')return {status:'unavailable',list:[]};
+  try{
+   const r=await ln.getDeliveredNotifications();
+   const list=Array.isArray(r)?r:r?.notifications;
+   if(!Array.isArray(list))return {status:'error',list:[]};
+   return {status:'success',list:list.map(n=>({id:Number(n.id),at:Number(n.at)||Date.now()})).filter(n=>Number.isFinite(n.id))};
+  }catch{return {status:'error',list:[]}}
+ }
+ function applyDeliveredNotification(id,st,schedAt){
+  if(id>=1000&&id<1000+Records.milestones.length){
+   const key=Records.milestones[id-1000],sk='trophy-'+key;
+   if(st.earned[key]&&!s.seen[sk]){s.seen[sk]=true;(s.history||=[]).push({key:sk,kind:'milestone',at:st.earned[key],name:''});if(key==='72m')angelPending=true;return true}
+  }else if(id===NOTIF_IDS.best){
+   const sk='best-'+st.streakStart;
+   if(st.priorBest>0&&st.streakSeconds>st.priorBest&&!s.seen[sk]){s.seen[sk]=true;(s.history||=[]).push({key:sk,kind:'best',at:st.streakStart+(st.priorBest+1)*1000,name:''});return true}
+  }else if(id===NOTIF_IDS.goal){
+   // The history time is the moment the savings actually crossed the
+   // goal, never the moment the app noticed the delivery.
+   if(s.goal&&st.progress>=100){const sk='goal-'+s.goal.name+'-'+s.goal.amount;if(!s.seen[sk]){s.seen[sk]=true;(s.history||=[]).push({key:sk,kind:'goal',at:Records.goalReachedAt(s,Date.now())??schedAt??Date.now(),name:s.goal.name});return true}}
+  }
+  return false;
+ }
+ // Resolves 'ok' when announcements may proceed (nothing past due,
+ // or the delivered record was read and folded in) and 'hold' when
+ // past-due notifications exist but their delivery cannot be
+ // confirmed — checkpoint then defers its announcements to a later
+ // round instead of risking a duplicate.
+ function syncDeliveredNotifications(){
+  return enqueueNotif(async()=>{
+   if(dataBusy()||needsSetup)return 'ok';
+   const map=scheduledMap();
+   // Nothing can have been delivered before its scheduled time, so
+   // skip the native fetch while every entry is still in the future.
+   if(!Object.values(map).some(at=>at<=Date.now()))return 'ok';
+   const sRef=s;
+   const fetched=await fetchDeliveredNotifications();
+   if(fetched.status!=='success')return 'hold';
+   if(dataBusy()||s!==sRef)return 'hold';
+   const delivered=fetched.list;
+   if(!delivered.length)return 'ok';
+   let changed=false;
+   const st=snapshot();
+   for(const d of delivered){
+    const schedAt=map[d.id];
+    if(schedAt==null)continue;
+    if(d.at<schedAt-120000)continue; // an older cycle's delivery
+    delete map[d.id];changed=true;
+    if(applyDeliveredNotification(d.id,st,schedAt))changed=true;
+   }
+   if(changed){storeScheduledMap(map);save()}
+   return 'ok';
+  });
  }
  async function requestNotifyPermission(){
   const ln=cap().LocalNotifications;
   if(ln){try{await ln.requestPermissions()}catch{}return}
   if(typeof Notification!=='undefined'&&Notification.permission==='default'){try{await Notification.requestPermission()}catch{}}
  }
+ // Earned awards are never scheduled. All upcoming milestones, the next
+ // self-best and the goal forecast are scheduled with stable IDs, and
+ // the whole set is rebuilt on every data change (serialized through
+ // the notification queue; cancels are confirmed before rescheduling).
+ // The rebuild joins the checkpoint chain behind a delivered-sync, so
+ // the order is always sync → achievement judgement → announcement →
+ // schedule rebuild: a rebuild can never run ahead of the sync and
+ // reschedule an award the OS already delivered.
+ function scheduleAchievements(){
+  const run=checkpointChain.then(async()=>{
+   // A held sync also holds the rebuild: rebuilding cancels every
+   // scheduled notification and rewrites the map, which would erase
+   // the past-due entries the next sync still needs to confirm.
+   if(await syncDeliveredNotifications()==='hold')return;
+   await enqueueNotif(scheduleAchievementsNow);
+  });
+  checkpointChain=run.catch(()=>{});
+  return run;
+ }
+ async function scheduleAchievementsNow(){
+  if(dataBusy())return;
+  try{
+   const ln=cap().LocalNotifications;if(!ln)return;
+   const perm=await ln.checkPermissions();if(perm.display!=='granted')return;
+   // A reset/restore may have started while the permission check was
+   // in flight; scheduling now would resurrect notifications the
+   // reset is about to cancel (its cancel is queued behind this op,
+   // but stop here instead of relying on that ordering alone).
+   if(dataBusy())return;
+   // If cancellation cannot be confirmed, abort the rebuild: old
+   // notifications may still be pending, and scheduling on top of
+   // them could double-notify. The next rebuild retries the cancel.
+   if(!await cancelScheduledNotificationsNow())return;
+   const now=Date.now(),st=snapshot(),awards=Records.nextAwards(s,now)||[],notifications=[];
+   for(const award of awards){
+    if(!(award.at>now))continue;
+    if(award.kind==='milestone'){
+     if(!s.flags.milestone||st.earned[award.key])continue;
+     notifications.push({id:notifIdFor('milestone',award.key),title:t('appName'),body:Records.awardLabel(award.key,s.lang),schedule:{at:new Date(award.at)}});
+    }else if(award.kind==='best'){
+     if(!s.flags.best)continue;
+     notifications.push({id:NOTIF_IDS.best,title:t('appName'),body:t('bestReached'),schedule:{at:new Date(award.at)}});
+    }else if(award.kind==='goal'){
+     if(!s.flags.goal||!s.goal)continue;
+     notifications.push({id:NOTIF_IDS.goal,title:t('appName'),body:t('goalReached')+' · '+s.goal.name,schedule:{at:new Date(award.at)}});
+    }
+   }
+   if(notifications.length){
+    // Only IDs confirmed as registered go into the map. The
+    // schedule result is cross-checked against the native pending
+    // list: an ID the native side does not actually hold is a
+    // partial failure, never a map entry delivered-sync would
+    // wait on. A rejected schedule may still carry the IDs that
+    // did register (bridge partial failure); those are confirmed
+    // the same way when the pending list can be read.
+    let registered=[];
+    try{
+     const result=await ln.schedule({notifications});
+     registered=Array.isArray(result?.notifications)?result.notifications.map(n=>n.id):notifications.map(n=>n.id);
+    }catch(error){
+     registered=Array.isArray(error?.scheduled)?error.scheduled.map(n=>n&&typeof n==='object'?n.id:n):[];
+    }
+    const pending=await nativePendingIds(ln);
+    if(pending)registered=registered.filter(id=>pending.has(Number(id)));
+    else registered=[];
+    const done=new Set(registered.map(Number));
+    const map={};
+    for(const n of notifications)if(done.has(Number(n.id)))map[n.id]=+n.schedule.at;
+    storeScheduledMap(map);
+   }
+  }catch{}
+ }
  async function finishSetup(patch){
   const now=Date.now();
-  const next={...s,lang:patch.lang,currency:patch.currency,start:patch.start,rates:[{...patch.rate,at:patch.start}]};
+  const next={...s,lang:patch.lang,currency:patch.currency,start:patch.start,historyFirst:patch.start,rates:[{...patch.rate,at:patch.start,currency:patch.currency,fxFromPrev:1}]};
   const completed=Records.validated(next,now,langs);
-  localStorage.setItem(K,JSON.stringify(completed));
   s=completed;needsSetup=false;archiveCache={};statKey='';
+  try{localStorage.setItem('hitoiki.setupDone','1')}catch{}
+  save();
   render();await refresh();
+  billingInit();loadAffiliate();await requestNotifyPermission();scheduleAchievements();
  }
  function dialog(title,html){$('#sheet h2').textContent=title;$('#fields').innerHTML=html;$('#dismiss').setAttribute('aria-label',t('close'));if(!sheet.open)sheet.showModal()}
  function close(){sheet.close()}
  $('#dismiss').onclick=close;
+ sheet.addEventListener?.('close',()=>naturalBreak('dialog'));
  async function api(){throw Error(t('networkError'))}
  async function refresh(){lastRefresh=Date.now();opened=true;render()}
  function scene(){
   const c=conf().catalog,h=new Date().getHours(),phase=h<5||h>=19?'night':h<10?'morning':h<16?'day':'evening';
-  if(paid()&&s.pinned==='custom'&&s.pinnedPhoto)return s.pinnedPhoto;
-  const pinned=paid()&&c.find(x=>x.id===s.pinned);
+  const bgMode=s.bgMode||(s.pinned==='custom'?'photo':s.pinned?'scene':'auto');
+  if(paid()&&bgMode==='photo'&&s.pinnedPhoto)return s.pinnedPhoto;
+  const pinned=paid()&&bgMode==='scene'&&c.find(x=>x.id===(s.pinnedScene||s.pinned));
   if(pinned)return pinned.url;
   if(phase!==timePhase||!c.some(x=>x.id===autoId)){const pool=c.filter(x=>x.phase===phase);const list=pool.length?pool:c;autoId=list[Math.floor(Math.random()*list.length)]?.id;timePhase=phase}
   return c.find(x=>x.id===autoId)?.url||''
@@ -137,55 +889,292 @@
  function eligibleAds(){return Array.isArray(affiliateItems)?affiliateItems:[]}
  async function loadAffiliate(){try{const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});if(!r.ok)return;const j=await r.json();const items=Array.isArray(j)?j:(j.items||[]);affiliateItems=items.filter(a=>a&&a.id&&(a.url||a.affiliateURL));localStorage.setItem('hitoiki.affiliate',JSON.stringify(affiliateItems));if(page==='rewards')render()}catch{}}
  async function changeSettings(patch){
-  const oldLang=s.lang,now=Date.now(),next=structuredClone(s);
-  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','favorites','font'])if(Object.hasOwn(patch,k))next[k]=patch[k];
-  if(patch.rate){
-   const firstEntry=Object.hasOwn(patch,'start')&&next.start<s.first&&s.rates.length===1&&s.start===s.first&&!s.smokes.length;
-   if(firstEntry)next.rates=[{...patch.rate,at:next.start}];
-   else next.rates.push({...patch.rate,at:now})
+  if(dataBusy())throw Error('busy');
+  const oldLang=s.lang,now=Date.now(),next=cloneData(s);
+  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font'])if(hasOwn(patch,k))next[k]=patch[k];
+  const currencyChanged=hasOwn(patch,'currency')&&patch.currency!==s.currency;
+  if(currencyChanged){
+   // A currency change must arrive with the new pack price (and the new
+   // goal amount when a goal exists) so savings segments can be converted
+   // with the pack-price ratio instead of adding unlike currencies.
+   const rate=patch.rate;
+   if(!rate||rate.currency!==patch.currency||!(rate.fxFromPrev>0)||!(rate.price>0))throw Error(t('currency'));
+   if(s.goal&&!(patch.goalAmount>0))throw Error(t('goalAmount'));
+   next.rates.push({...rate,at:now});
+   if(next.goal)next.goal={...next.goal,amount:patch.goalAmount,currency:patch.currency};
+  }else if(patch.rate){
+   const firstEntry=hasOwn(patch,'start')&&next.start<s.first&&s.rates.length===1&&s.start===s.first&&!s.smokes.length;
+   if(firstEntry)next.rates=[{...patch.rate,at:next.start,currency:next.currency,fxFromPrev:1}];
+   else next.rates.push({...patch.rate,at:now,currency:next.currency,fxFromPrev:1})
   }
   if(next.start>now)throw Error(t('startDate'));
-  Records.validated(next,now,langs);s=next;save();render();if(s.lang!==oldLang)await refresh()
+  // The history origin only ever moves earlier, so repeated start-date
+  // changes cannot shrink the all-time best.
+  next.historyFirst=Math.min(Number.isFinite(s.historyFirst)?s.historyFirst:s.first,s.first,next.start);
+  Records.validated(next,now,langs);s=next;save();render();if(s.lang!==oldLang)await refresh();scheduleAchievements()
  }
- function setGoal(goal){const next={...s,goal};Records.validated(next,Date.now(),langs);s=next;save();render()}
- function smoke(){const n=Date.now();if(n<smokeLock||n-(s.smokes.at(-1)||0)<1500)return;smokeLock=n+1500;
-  checkpoint();s.smokes.push(n);save();render()
+ function setGoal(goal){if(dataBusy())throw Error('busy');const next={...s,goal:goal?{...goal,currency:s.currency}:goal};Records.validated(next,Date.now(),langs);s=next;save();render();scheduleAchievements()}
+ function smoke(){if(dataBusy())return;const n=Date.now();if(n<smokeLock||n-(lastItem(s.smokes)||0)<1500)return;smokeLock=n+1500;
+  checkpoint();s.smokes.push(n);save();render();scheduleAchievements()
  }
- function undo(){if(!s.smokes.length)return;const bad=s.smokes.pop();delete s.seen['best-'+bad];if(s.history)s.history=s.history.filter(e=>e.key!=='best-'+bad);smokeLock=0;save();render()}
+ function undo(){
+  if(dataBusy()||!s.smokes.length)return;
+  s.smokes.pop();
+  // Rebuild earned/seen/history from the remaining smoking history so the
+  // achievement state is exactly what the history implies.
+  const rebuilt=Records.rebuildAchievements(s,Date.now());
+  s.earned=rebuilt.earned;s.seen=rebuilt.seen;s.history=rebuilt.history;
+  smokeLock=0;save();render();scheduleAchievements();
+ }
+ // Checkpoint runs are serialized behind the delivered-notification
+ // sync: the stats snapshot is captured synchronously (so smoke()
+ // still judges the streak that is about to end), but announcements
+ // are only applied after OS-delivered scheduled notifications have
+ // been folded into seen/history. An award the OS already notified
+ // therefore never gets a second, immediate notification.
  function checkpoint(){
-  const st=snapshot();let dirty=false;
-  function announce(key,kind,text){if(s.seen[key])return;s.seen[key]=true;dirty=true;
-   const at=kind==='milestone'?st.earned[key.slice(7)]:kind==='best'?st.last+(st.priorBest+1)*1000:Date.now();
+  if(dataBusy())return checkpointChain;
+  const st=snapshot(),sRef=s;
+  checkpointChain=checkpointChain.then(async()=>{
+   // When delivery of past-due notifications cannot be confirmed,
+   // hold this round's announcements: seen/history stay untouched
+   // and the next checkpoint retries, so nothing is announced twice
+   // and nothing is lost.
+   if(await syncDeliveredNotifications()==='hold')return;
+   checkpointApply(st,sRef);
+  }).catch(()=>{});
+  return checkpointChain;
+ }
+ function checkpointApply(st,sRef){
+  if(dataBusy()||needsSetup||s!==sRef)return;
+  let dirty=false;
+  function announce(key,kind,text,at){if(s.seen[key])return;s.seen[key]=true;dirty=true;
    (s.history||=[]).push({key,kind,at:Math.min(at,Date.now()),name:kind==='goal'?s.goal.name:''});
-   if(s.flags[kind])achQueue.push(text)}
+   if(s.flags[kind])achQueue.push({text,kind,key})}
   const newAwards=st.trophies.filter(({key,at})=>at&&!s.earned[key]);
   for(const {key,at} of newAwards){s.earned[key]=at;dirty=true}
-  for(const {key} of newAwards){
+  for(const {key,at} of newAwards){
    if(key==='72m'&&!s.seen['trophy-'+key])angelPending=true;
-   announce('trophy-'+key,'milestone',key==='72m'?Life.awardName(key,s.lang):Records.awardLabel(key,s.lang));
+   announce('trophy-'+key,'milestone',key==='72m'?Life.awardName(key,s.lang):Records.awardLabel(key,s.lang),at);
   }
-  if(st.priorBest>0&&st.seconds>st.priorBest)announce('best-'+st.last,'best',t('bestReached'));
-  if(s.goal&&st.progress>=100)announce('goal-'+s.goal.name+'-'+s.goal.amount,'goal',t('goalReached')+' · '+s.goal.name);
+  // Best keys and the firing condition both use the smoke-based
+  // streak start. If an undo merged streaks after the snapshot was
+  // captured, judge the merged streak instead of the vanished one.
+  const fresh=snapshot();
+  const bestSt=fresh.streakStart<st.streakStart?fresh:st;
+  const bestKey='best-'+bestSt.streakStart;
+  // Accept the legacy key (max(s.start, streak start)) as already seen.
+  if(!s.seen[bestKey]&&s.seen['best-'+bestSt.last]){s.seen[bestKey]=true;dirty=true}
+  if(bestSt.priorBest>0&&bestSt.streakSeconds>bestSt.priorBest)announce(bestKey,'best',t('bestReached'),bestSt.streakStart+(bestSt.priorBest+1)*1000);
+  if(s.goal&&st.progress>=100)announce('goal-'+s.goal.name+'-'+s.goal.amount,'goal',t('goalReached')+' · '+s.goal.name,Records.goalReachedAt(s,Date.now())??Date.now());
   if(dirty)save();
   if(angelPending&&!document.hidden&&!document.querySelector('dialog[open]')){
    angelPending=false;
    Life.celebrateAngel(context());
   }
-  if(achQueue.length&&!document.hidden){const text=achQueue.splice(0).join(' · ');notify(text);notifyNative(text)}
+  if(achQueue.length&&!document.hidden){const items=achQueue.splice(0);notify(items.map(i=>i.text).join(' · '));for(const item of items)notifyNative(item.text,item.kind,item.key)}
  }
- async function sha(data){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))),n=>n.toString(16).padStart(2,'0')).join('')}
- async function backup(){checkpoint();const payload=JSON.stringify(s),data=JSON.stringify({format:'hitoiki-local-2',checksum:await sha(payload),payload}),name='hitoiki-'+new Date().toISOString().slice(0,10)+'.json';const fs=cap().Filesystem,sh=cap().Share;if(fs&&sh){try{const written=await fs.writeFile({path:name,data,directory:'CACHE',encoding:'utf8'});await sh.share({title:t('backup'),files:[written.uri]});return}catch{}}const file=new Blob([data],{type:'application/json'}),url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
- async function restore(file){if(file.size>5000000)throw Error(t('restore'));const b=JSON.parse(await file.text());if(b.format!=='hitoiki-local-2'||typeof b.payload!=='string'||b.checksum!==await sha(b.payload))throw Error(t('restore'));const next=Records.validated(JSON.parse(b.payload),Date.now(),langs);next.first=Math.min(next.first,s.first);s=next;save();render();await refresh()}
- async function reset(){for(const key of [K,A,cache,'hitoiki-trial-v1','hitoiki-landscape-v1','hitoiki.auto-update','hitoiki.installed-edition'])localStorage.removeItem(key);for(const key of Object.keys(localStorage))if(/^(hb-|hitoiki[._-](board|nickname|translation|consent|community))/i.test(key))localStorage.removeItem(key);try{await cap().Preferences?.remove({key:K})}catch{}s=Records.fresh(Date.now(),detect());needsSetup=true;statKey='';archiveCache={};save();showSetup()}
+ // SHA-256 with a pure-JS fallback for WebViews without crypto.subtle
+ // (non-secure contexts), so backup checksums work everywhere and stay
+ // identical to the native digest.
+ function sha256Fallback(bytes){
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const rotr=(x,n)=>(x>>>n)|(x<<(32-n));
+  const len=bytes.length;
+  const total=Math.ceil((len+9)/64)*64;
+  const buf=new Uint8Array(total);buf.set(bytes);buf[len]=0x80;
+  const view=new DataView(buf.buffer);
+  view.setUint32(total-4,(len*8)>>>0);view.setUint32(total-8,Math.floor(len/0x20000000));
+  const w=new Uint32Array(64);
+  for(let off=0;off<total;off+=64){
+   for(let i=0;i<16;i++)w[i]=view.getUint32(off+i*4);
+   for(let i=16;i<64;i++){const s0=rotr(w[i-15],7)^rotr(w[i-15],18)^(w[i-15]>>>3),s1=rotr(w[i-2],17)^rotr(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0}
+   let [a,b,c,d,e,f,g,h]=H;
+   for(let i=0;i<64;i++){
+    const S1=rotr(e,6)^rotr(e,11)^rotr(e,25),ch=(e&f)^(~e&g),t1=(h+S1+ch+K[i]+w[i])>>>0,S0=rotr(a,2)^rotr(a,13)^rotr(a,22),mj=(a&b)^(a&c)^(b&c),t2=(S0+mj)>>>0;
+    h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
+   }
+   H[0]=(H[0]+a)>>>0;H[1]=(H[1]+b)>>>0;H[2]=(H[2]+c)>>>0;H[3]=(H[3]+d)>>>0;H[4]=(H[4]+e)>>>0;H[5]=(H[5]+f)>>>0;H[6]=(H[6]+g)>>>0;H[7]=(H[7]+h)>>>0;
+  }
+  return H.map(x=>x.toString(16).padStart(8,'0')).join('');
+ }
+ async function sha(data){
+  const bytes=new TextEncoder().encode(data);
+  if(globalThis.crypto?.subtle){try{return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')}catch{}}
+  return sha256Fallback(bytes);
+ }
+ const MAX_BACKUP_BYTES=20000000,PRE='hitoiki.prerestore';
+ // The pre-restore snapshot lives in Preferences (native storage), not in
+ // localStorage, so a large record set cannot exhaust the WebView quota.
+ // localStorage is only a small fallback. If the snapshot cannot be stored
+ // and verified, the restore is aborted instead of overwriting blindly.
+ let prefPreviousKnown=false;
+ async function stashPrevious(value){
+  const current=value??JSON.stringify(s);
+  const pref=cap().Preferences;
+  if(pref){
+   await pref.set({key:PRE,value:current});
+   const back=await pref.get({key:PRE});
+   if(back?.value!==current)throw Error('stash-failed');
+   prefPreviousKnown=true;
+   try{localStorage.removeItem(PRE)}catch{}
+   return;
+  }
+  if(current.length>1500000)throw Error('stash-failed');
+  localStorage.setItem(PRE,current);
+  if(localStorage.getItem(PRE)!==current)throw Error('stash-failed');
+ }
+ async function readPrevious(){
+  try{const pref=await cap().Preferences?.get({key:PRE});if(pref?.value)return pref.value}catch{}
+  try{return localStorage.getItem(PRE)}catch{return null}
+ }
+ async function backup(){if(dataBusy())throw Error('busy');await checkpoint();const payload=JSON.stringify(s),data=JSON.stringify({format:'hitoiki-local-2',checksum:await sha(payload),payload});if(new TextEncoder().encode(data).length>MAX_BACKUP_BYTES)throw Error(t('backupTooLarge'));const name='hitoiki-'+new Date().toISOString().slice(0,10)+'.json';const fs=cap().Filesystem,sh=cap().Share;if(fs&&sh){try{const written=await fs.writeFile({path:name,data,directory:'CACHE',encoding:'utf8'});await sh.share({title:t('backup'),files:[written.uri]});return}catch{}}const file=new Blob([data],{type:'application/json'}),url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ // Restore reproduces the backup faithfully, including its `first` (first-use
+ // date). Taking min(backup.first, current.first) would splice an earlier
+ // first-use date from a different dataset onto the restored history and
+ // fabricate a longer pre-history streak (inflated best/trophies via
+ // effectiveFirst), so the backup's own `first` is used as-is.
+ async function restore(file){
+  if(dataBusy())throw Error('busy');
+  restoring=true;
+  try{
+   if(file.size>MAX_BACKUP_BYTES)throw Error(t('restore'));
+   const b=JSON.parse(await file.text());
+   if(b.format!=='hitoiki-local-2'||typeof b.payload!=='string'||b.checksum!==await sha(b.payload))throw Error(t('restore'));
+   const next=Records.validated(JSON.parse(b.payload),Date.now(),langs);
+   await enqueueStorage(async()=>{
+    storageGen++;
+    await stashPrevious();
+    s=next;needsSetup=false;statKey='';archiveCache={};
+    try{localStorage.setItem('hitoiki.setupDone','1')}catch{}
+    try{
+     // The restore only counts as done once the Preferences write is
+     // confirmed by reading it back.
+     await persistNow();
+    }catch(error){
+     // Roll back to the stashed data so a failed persist never leaves
+     // half-restored state behind.
+     try{const prev=await readPrevious();if(prev){s=Records.validated(JSON.parse(prev),Date.now(),langs);statKey='';archiveCache={};await persistNow()}}catch{}
+     throw error;
+    }
+   });
+  }finally{restoring=false}
+  render();await refresh();scheduleAchievements();
+ }
+ // Undoing a restore swaps the current data with the stashed snapshot
+ // instead of overwriting either side: the snapshot slot ends up
+ // holding the data that was current before the swap, so the user can
+ // swap back again. The swap only applies after the new snapshot has
+ // been written and read back intact.
+ async function restorePrevious(){
+  if(dataBusy())throw Error('busy');
+  restoring=true;
+  try{
+   const raw=await readPrevious();
+   if(!raw)throw Error(t('restore'));
+   const prev=Records.validated(JSON.parse(raw),Date.now(),langs);
+   await enqueueStorage(async()=>{
+    storageGen++;
+    const currentRaw=JSON.stringify(s);
+    await stashPrevious(currentRaw);
+    if(await readPrevious()!==currentRaw)throw Error('stash-failed');
+    s=prev;needsSetup=false;statKey='';archiveCache={};
+    try{localStorage.setItem('hitoiki.setupDone','1')}catch{}
+    try{await persistNow()}
+    catch(error){
+     try{s=Records.validated(JSON.parse(currentRaw),Date.now(),langs);statKey='';archiveCache={};await persistNow()}catch{}
+     throw error;
+    }
+   });
+  }finally{restoring=false}
+  render();scheduleAchievements();
+ }
+ function hasPreviousBackup(){
+  if(prefPreviousKnown)return true;
+  try{const raw=localStorage.getItem(PRE);if(!raw)return false;Records.validated(JSON.parse(raw),Date.now(),langs);return true}catch{return false}
+ }
+ async function probePreviousBackup(){
+  try{const raw=await readPrevious();if(!raw){prefPreviousKnown=false;return}Records.validated(JSON.parse(raw),Date.now(),langs);prefPreviousKnown=true}catch{prefPreviousKnown=false}
+ }
+ async function reset(){
+  if(dataBusy())throw Error('busy');
+  resetting=true;
+  achQueue=[];angelPending=false;
+  clearEntitlementRetry();
+  try{
+   storageGen++;prefSavePending=false;
+   const localTargets=[K,A,cache,'hitoiki-trial-v1','hitoiki-landscape-v1','hitoiki.auto-update','hitoiki.installed-edition','hitoiki.setupDone',PRE,NSCHED];
+   const pattern=/^(hb-|hitoiki[._-](board|nickname|translation|consent|community))/i;
+   // Deletion is judged in three states: 'deleted' (every target
+   // reads back absent), 'remaining' (something is still there), and
+   // 'unknown' (a storage operation threw, so absence cannot be
+   // proven). Exceptions are never swallowed into a success: only
+   // 'deleted' proceeds to setup.
+   const deleteAll=async()=>{
+    let unknown=false;
+    for(const key of localTargets)try{localStorage.removeItem(key)}catch{unknown=true}
+    let keys=[];try{keys=Object.keys(localStorage)}catch{unknown=true}
+    for(const key of keys)if(pattern.test(key))try{localStorage.removeItem(key)}catch{unknown=true}
+    const pref=cap().Preferences;
+    if(pref){
+     try{await pref.remove({key:K})}catch{unknown=true}
+     try{await pref.remove({key:PRE})}catch{unknown=true}
+    }
+    return unknown;
+   };
+   const verifyDeleted=async()=>{
+    try{
+     for(const key of localTargets)if(localStorage.getItem(key)!=null)return 'remaining';
+     for(const key of Object.keys(localStorage))if(pattern.test(key))return 'remaining';
+    }catch{return 'unknown'}
+    const pref=cap().Preferences;
+    if(pref){
+     try{const check=await pref.get({key:K});if(check?.value)return 'remaining'}catch{return 'unknown'}
+     try{const check=await pref.get({key:PRE});if(check?.value)return 'remaining'}catch{return 'unknown'}
+    }
+    return 'deleted';
+   };
+   // The whole deletion — notification cancel, record removal and
+   // verification — runs as one storage-queue operation while
+   // resetting stays set, so no save or notification work can slip
+   // in between the cancel and the deletion, and the lock is only
+   // released (in finally) after every step has completed. The
+   // closing storageGen bump also discards anything that was queued
+   // during the reset window.
+   const deleteState=await enqueueStorage(async()=>{
+    // If scheduled notifications cannot be confirmed cancelled,
+    // the deletion must not complete: leftover notifications would
+    // fire for records that no longer exist. Abort as 'unknown'
+    // (data stays, no setup) and let a later reset retry.
+    if(!await cancelScheduledNotifications()){storageGen++;prefSavePending=false;return 'unknown'}
+    let unknown=await deleteAll();
+    let result=await verifyDeleted();
+    if(result==='remaining'){unknown=(await deleteAll())||unknown;result=await verifyDeleted()}
+    storageGen++;prefSavePending=false;
+    return unknown&&result==='deleted'?'unknown':result;
+   });
+   if(deleteState!=='deleted'){
+    // Deletion is unconfirmed ('remaining' or 'unknown'): stay on
+    // the current data and never present setup over records that
+    // may still exist. The lock is released by finally, after the
+    // notification and render below, so nothing writes in between.
+    notify(t('backup'));
+    render();
+    return;
+   }
+   prefPreviousKnown=false;
+   s=Records.fresh(Date.now(),detect());needsSetup=true;statKey='';archiveCache={};visibleSeconds=0;videoShown=false;videoReady=false;videoAttempts=0;updateBanner();showSetup();
+  }finally{resetting=false}
+ }
  function lockedRecord(action){
-  if(!navigator.locks)return action();
-  return navigator.locks.request(K,async()=>{
-    const stored=read(K,null);
-    if(stored){s=stored;statKey='';archiveCache={}}
-    return action()
-  }).catch(()=>notify(t('backup')))
+  const run=async()=>{
+   if(navigator.locks){await navigator.locks.request(K,async()=>{const stored=read(K,null);if(stored){s=stored;statKey='';archiveCache={}}return action()})}
+   else await action();
+  };
+  return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke),undo:()=>lockedRecord(undo),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,adsAvailable:!!adsPlugin(),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
@@ -197,21 +1186,44 @@
   document.body.dataset.font=s.font==='arial'?'arial':'normal';main.dataset.page=page;const ctx=context();
   $('.title').textContent=t(page==='home'?'appName':page==='board'?'boardTitle':page);
   $('#brand').style.visibility=page==='home'?'visible':'hidden';const b=$('#share');b.style.visibility=page==='home'&&conf().sharing!==false&&conf().share!==false?'visible':'hidden';b.innerHTML=ico('share');b.setAttribute('aria-label',t('share'));b.onclick=()=>Life.share(context());
-  const nav=$('.bottomNav');nav.replaceChildren();for(const k of ['home','rewards','settings']){const btn=document.createElement('button');btn.innerHTML=ico(k);const label=document.createElement('span');label.textContent=t(k);btn.append(label);if(page===k)btn.setAttribute('aria-current','page');btn.onclick=()=>{if(page!==k){page=k;render();if(k==='rewards'||Date.now()-lastRefresh>60000)refresh()}};nav.append(btn)}
+  const nav=$('.bottomNav');nav.replaceChildren();for(const k of ['home','rewards','settings']){const btn=document.createElement('button');btn.innerHTML=ico(k);const label=document.createElement('span');label.textContent=t(k);btn.append(label);if(page===k)btn.setAttribute('aria-current','page');btn.onclick=()=>{if(page!==k){page=k;render();if(k==='rewards'||Date.now()-lastRefresh>60000)refresh();naturalBreak('nav')}};nav.append(btn)}
   updateBanner();
   if(page==='home'||page==='rewards')Life.render(main,page,ctx);else Settings.render(main,ctx);
   sceneKey=ctx.sceneURL;
  }
- function tick(){if(needsSetup||document.hidden)return;checkpoint();const ctx=context();if(sceneKey!==ctx.sceneURL&&page==='home')render();else if(page==='home'||page==='rewards')Life.tick(ctx);const today=new Date().toDateString();if(dayCheck&&today!==dayCheck)refresh();dayCheck=today}
+ const VIDEO_MAX_ATTEMPTS=5;
+ // Called only from naturalBreak(): after 60 visible seconds the video
+ // is eligible, but it is shown at a break in the flow, never mid-task.
+ // A cooldown miss keeps it eligible for the next break; repeated load
+ // failures give up for this session.
+ async function tryVideoAd(){
+  if(!videoReady||videoShown||videoAttempting)return;
+  videoAttempting=true;
+  try{
+   const shown=await maybeInterstitial('video');
+   if(shown){videoShown=true;videoReady=false;return}
+   if(paid()||needsSetup||entitlementState==='paid'){videoShown=true;videoReady=false;return}
+   const a=read(A,{}),remain=(a.last||0)+60000*ADCFG.minIntervalMinutes-Date.now();
+   if(remain>0)return; // cooldown: stay eligible for the next break
+   if(++videoAttempts>=VIDEO_MAX_ATTEMPTS){videoShown=true;videoReady=false}
+  }catch{
+   if(++videoAttempts>=VIDEO_MAX_ATTEMPTS){videoShown=true;videoReady=false}
+  }finally{videoAttempting=false}
+ }
+ function tick(){if(needsSetup||document.hidden||dataBusy())return;checkLatePurchaseWatchers();visibleSeconds++;if(Date.now()-lastEntitlementFetch>=600000)refreshEntitlement();if(visibleSeconds>=60&&!videoShown)videoReady=true;checkpoint();const ctx=context();if(sceneKey!==ctx.sceneURL&&page==='home')render();else if(page==='home'||page==='rewards')Life.tick(ctx);const today=new Date().toDateString();if(dayCheck&&today!==dayCheck)refresh();dayCheck=today}
  window.addEventListener('storage',e=>{if(e.key===K&&e.newValue){try{s=Records.validated(JSON.parse(e.newValue),Date.now(),langs);statKey='';render()}catch{}}});
  let hiddenAt=0;
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){hiddenAt=Date.now();return}
-  tick();if(Date.now()-lastRefresh>2000)refresh();
-  if(shareReturnPending&&Date.now()-shareReturnAt>3000){shareReturnPending=false;setTimeout(()=>maybeInterstitial('return'),400)}
-  else if(hiddenAt&&Date.now()-hiddenAt>10000)setTimeout(()=>maybeInterstitial('launch'),400);
+  if(document.hidden){hiddenAt=Date.now();clearEntitlementRetry();if(prefSavePending)queuePrefSave();preloadAppOpen();return}
+  // Sync delivered notifications before tick/checkpoint so an award
+  // already notified by the OS is never announced again in-app.
+  syncDeliveredNotifications().then(()=>{
+   tick();refreshEntitlement();scheduleAchievements();if(Date.now()-lastRefresh>2000)refresh();
+   if(shareReturnPending&&Date.now()-shareReturnAt>3000){shareReturnPending=false;setTimeout(()=>naturalBreak('share'),400)}
+   else if(hiddenAt&&Date.now()-hiddenAt>10000&&appOpenReady)setTimeout(()=>maybeInterstitial('launch'),400);
+  });
  });
- window.addEventListener('online',refresh);
+ window.addEventListener('online',()=>{refresh();refreshEntitlement()});
  function showSetup(){
    document.documentElement.lang=s.lang;
    $('.title').textContent=t('appName');
@@ -221,15 +1233,37 @@
    }});
  }
  async function boot(){
-  if(!saved){try{const pref=await cap().Preferences?.get({key:K});if(pref?.value){const restored=Records.validated(JSON.parse(pref.value),Date.now(),langs);s=restored;needsSetup=false;localStorage.setItem(K,JSON.stringify(restored))}}catch{}}
+  // Start the App Open preload immediately so it can be ready before
+  // the main screen becomes interactive.
+  preloadAppOpen();
+  let prefValid=null;
+  try{const pref=await cap().Preferences?.get({key:K});if(pref?.value){try{prefValid=Records.validated(JSON.parse(pref.value),Date.now(),langs)}catch{}}}catch{}
+  if(localCandidate&&prefValid)s=(Number(prefValid.updatedAt)||0)>(Number(localCandidate.updatedAt)||0)?prefValid:localCandidate;
+  else if(localCandidate||prefValid)s=localCandidate||prefValid;
+  if(localCandidate||prefValid)needsSetup=false;
+  else if(legacyValid){s=Records.migrate(legacy,Date.now(),detect());needsSetup=false}
+  else{s=Records.fresh(Date.now(),detect());needsSetup=true}
+  if(!needsSetup){try{localStorage.setItem('hitoiki.setupDone','1')}catch{}}
   if(!read(EK,null)){try{const pref=await cap().Preferences?.get({key:EK});if(pref?.value)setEntitlement(JSON.parse(pref.value))}catch{}}
+  probePreviousBackup();
   if(needsSetup){
-   showSetup();
+   showSetup();refreshEntitlement();
   }else{
    try{save()}catch{notify(t('backup'))}
+   // Await the preload's actual completion (and the entitlement
+   // fetch that gates ads) before judging readiness, then show the
+   // App Open ad before the main screen becomes interactive. If
+   // either is not ready in time, this launch shows no ad.
+   if(wasSetupDone){
+    await Promise.race([Promise.all([preloadAppOpen(),refreshEntitlement()]),new Promise(r=>setTimeout(r,2500))]);
+    if(appOpenReady)await Promise.race([maybeInterstitial('launch'),new Promise(r=>setTimeout(r,20000))]);
+   }
+   initialLaunchDone=true;
    render();refresh();
-   billingInit();loadAffiliate();
-   setTimeout(()=>maybeInterstitial('launch'),1200);
+   bootInteractive=true;
+   refreshEntitlement();loadAffiliate();
+   await syncDeliveredNotifications();
+   scheduleAchievements();
   }
  }
  boot();

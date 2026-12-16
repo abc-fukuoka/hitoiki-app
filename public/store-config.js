@@ -11,12 +11,16 @@ globalThis.HitoikiStoreConfig = {
     android: {
       appId: 'ca-app-pub-3940256099942544~3347511713',
       banner: 'ca-app-pub-3940256099942544/6300978111',
-      interstitial: 'ca-app-pub-3940256099942544/1033173712'
+      interstitial: 'ca-app-pub-3940256099942544/1033173712',
+      interstitialVideo: 'ca-app-pub-3940256099942544/1033173712',
+      appOpen: 'ca-app-pub-3940256099942544/9257395921'
     },
     ios: {
       appId: 'ca-app-pub-3940256099942544~1458002511',
       banner: 'ca-app-pub-3940256099942544/2934735716',
-      interstitial: 'ca-app-pub-3940256099942544/4411468910'
+      interstitial: 'ca-app-pub-3940256099942544/4411468910',
+      interstitialVideo: 'ca-app-pub-3940256099942544/4411468910',
+      appOpen: 'ca-app-pub-3940256099942544/5575463023'
     }
   },
   products: {

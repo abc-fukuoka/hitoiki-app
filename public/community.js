@@ -57,7 +57,7 @@
   }
   function imageURL(raw) {
     if (typeof raw !== 'string') return '';
-    if (/^data:image\/(png|jpeg|webp);base64,[a-z\d+/=\s]+$/i.test(raw)) return raw;
+    if (/^data:image\/(png|jpeg|webp);base64,[a-z\d+/=]+$/i.test(raw)) return raw;
     try {
       const url = new URL(raw, location.href);
       if (raw && url.origin === location.origin && /https?:/.test(url.protocol)) return url.href;
@@ -130,7 +130,7 @@
     const sub = el('p','boardTagline',t('boardTagline'));
     const mainHeading = el('h2','',t('boardTitle'));
     let next, sequence = 0, entries = [], paging = false;
-    const parent = () => stack.at(-1)?.id || '';
+    const parent = () => stack[stack.length-1]?.id || '';
     function failure(error) {
       const msg = String(error?.message || '');
       if (/content cannot|moderation/i.test(msg)) return t('moderationRejected');
@@ -155,7 +155,7 @@
       back.hidden = !stack.length;
       list.replaceChildren();
       list.scrollTop = 0;
-      if (stack.length) list.append(card(stack.at(-1),true));
+      if (stack.length) list.append(card(stack[stack.length-1],true));
       await page();
     }
     async function page() {
@@ -203,7 +203,7 @@
       }
       const preferred=store.get('badgePreference','auto');
       badgePicker.value=earned.includes(preferred)||preferred==='none'?preferred:'auto';
-      const badgeValue=()=>badgePicker.value==='auto'?earned.at(-1)??null:earned.includes(badgePicker.value)?badgePicker.value:null;
+      const badgeValue=()=>badgePicker.value==='auto'?(earned.length?earned[earned.length-1]:null):earned.includes(badgePicker.value)?badgePicker.value:null;
       const badgePreview=el('span');
       function previewBadge(){
         const key=badgeValue();badgePreview.replaceChildren(...(key?[Life.awardIcon(key,ctx.lang)]:[]));
@@ -243,7 +243,7 @@
           if(writingComment&&(!Number.isSafeInteger(targetId)||targetId<=0))throw Error('Invalid comment parent');
           await call({op:item?'edit':writingComment?'comment':'post',id:item?.id,parent:targetId,body:body.value.trim(),nick:nick.value.trim(),days,badge,lang:ctx.lang,image:image || null});
           store.set('badgePreference',badgePicker.value); store.set('nick',nick.value.trim()); store.set('showDays',show.checked); store.set('consent',true);
-          if (item && stack.at(-1)?.id === item.id) Object.assign(item,{body:body.value.trim(),nick:nick.value.trim(),image,badge,days,lang:ctx.lang});
+          if (item && stack[stack.length-1]?.id === item.id) Object.assign(item,{body:body.value.trim(),nick:nick.value.trim(),image,badge,days,lang:ctx.lang});
           dialog.close(); await views.get(host)?.reload();
         } catch (error) { dialog.err.textContent = failure(error); }
       },'boardPrimary');

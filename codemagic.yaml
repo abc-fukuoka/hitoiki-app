@@ -10,8 +10,17 @@
 #  - Set environment variables for release builds (Codemagic > Environment variables):
 #    RC_API_KEY_ANDROID, RC_API_KEY_IOS (RevenueCat public SDK keys),
 #    ADMOB_ANDROID_APP_ID, ADMOB_ANDROID_BANNER, ADMOB_ANDROID_INTERSTITIAL,
-#    ADMOB_IOS_APP_ID, ADMOB_IOS_BANNER, ADMOB_IOS_INTERSTITIAL, ADMOB_PRODUCTION=1.
-#    Without them, builds use AdMob test IDs and billing stays unavailable.
+#    ADMOB_IOS_APP_ID, ADMOB_IOS_BANNER, ADMOB_IOS_INTERSTITIAL,
+#    ADMOB_ANDROID_INTERSTITIAL_VIDEO, ADMOB_ANDROID_APPOPEN,
+#    ADMOB_IOS_INTERSTITIAL_VIDEO, ADMOB_IOS_APPOPEN, ADMOB_PRODUCTION=1.
+#    Release steps force ADMOB_PRODUCTION=1 inline (not just via workflow
+#    env), and a verify step fails the build if the generated
+#    store-config.js is a development config (admobProduction:false,
+#    test IDs, or a missing RevenueCat key). A required ID/key for the
+#    workflow's platform (STORE_CONFIG_PLATFORM) being missing or a test
+#    ID also fails the build. Development builds (local, without
+#    ADMOB_PRODUCTION=1 / --release) use AdMob test IDs and billing
+#    stays unavailable.
 
 workflows:
   ios-testflight:
@@ -25,6 +34,8 @@ workflows:
         XCODE_WORKSPACE: "native/ios/App/App.xcworkspace"
         XCODE_SCHEME: "App"
         BUNDLE_ID: "jp.abc.hitoiki"
+        STORE_CONFIG_PLATFORM: "ios"
+        ADMOB_PRODUCTION: "1"
       xcode: 26.0
       node: 22
     scripts:
@@ -34,7 +45,10 @@ workflows:
           npm ci
       - name: Write store config
         script: |
-          node scripts/write-store-config.mjs
+          ADMOB_PRODUCTION=1 node scripts/write-store-config.mjs
+      - name: Verify production store config
+        script: |
+          ADMOB_PRODUCTION=1 node scripts/verify-store-config.mjs
       - name: Build web bundle
         script: |
           bash scripts/build-bundle.sh
@@ -71,6 +85,8 @@ workflows:
         - release
       vars:
         PACKAGE_NAME: "jp.abc.hitoiki"
+        STORE_CONFIG_PLATFORM: "android"
+        ADMOB_PRODUCTION: "1"
       java: 21
       node: 22
     scripts:
@@ -80,17 +96,20 @@ workflows:
           npm ci
       - name: Write store config
         script: |
-          node scripts/write-store-config.mjs
+          ADMOB_PRODUCTION=1 node scripts/write-store-config.mjs
           if [ -n "$ADMOB_ANDROID_APP_ID" ]; then
             perl -pi -e "s|ca-app-pub-3940256099942544~3347511713|$ADMOB_ANDROID_APP_ID|" native/android/app/src/main/AndroidManifest.xml
           fi
+      - name: Verify production store config
+        script: |
+          ADMOB_PRODUCTION=1 node scripts/verify-store-config.mjs
       - name: Build web bundle
         script: |
           bash scripts/build-bundle.sh
       - name: Prepare Android project
         script: |
           set -e
-          node scripts/prepare-android.mjs
+          ADMOB_PRODUCTION=1 node scripts/prepare-android.mjs
           cd native && npx cap sync android
       - name: Decode upload keystore
         script: |
@@ -100,8 +119,13 @@ workflows:
         script: |
           cd native/android
           ./gradlew bundleRelease
+      - name: Build signed APK (device verification of the same release)
+        script: |
+          cd native/android
+          ./gradlew assembleRelease
     artifacts:
       - native/android/app/build/outputs/bundle/release/*.aab
+      - native/android/app/build/outputs/apk/release/*.apk
 
   android-apk:
     name: Hitoiki Android APK (device test)
@@ -110,6 +134,9 @@ workflows:
     environment:
       groups:
         - release
+      vars:
+        STORE_CONFIG_PLATFORM: "android"
+        ADMOB_PRODUCTION: "1"
       node: 22
       java: 21
     scripts:
@@ -119,12 +146,15 @@ workflows:
           npm ci
       - name: Write store config
         script: |
-          node scripts/write-store-config.mjs
+          ADMOB_PRODUCTION=1 node scripts/write-store-config.mjs
           perl -i -pe "s/ca-app-pub-3940256099942544~3347511713/$ADMOB_ANDROID_APP_ID/g" native/android/app/src/main/AndroidManifest.xml || true
+      - name: Verify production store config
+        script: |
+          ADMOB_PRODUCTION=1 node scripts/verify-store-config.mjs
       - name: Build web bundle
         script: bash scripts/build-bundle.sh
       - name: Prepare Android project
-        script: node scripts/prepare-android.mjs
+        script: ADMOB_PRODUCTION=1 node scripts/prepare-android.mjs
       - name: Decode keystore
         script: |
           echo "$CM_KEYSTORE_B64" | base64 --decode > /tmp/upload.keystore

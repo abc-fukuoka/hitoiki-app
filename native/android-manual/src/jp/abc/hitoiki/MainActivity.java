@@ -90,6 +90,11 @@ public final class MainActivity extends Activity {
         webView.loadUrl("https://" + HOST + "/index.html");
     }
 
+    /** Bridge から JS へ結果を返すための評価口（UIスレッドで実行）。 */
+    void evaluateJs(final String js) {
+        runOnUiThread(() -> webView.evaluateJavascript(js, null));
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
