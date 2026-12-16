@@ -806,6 +806,10 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   const cover=launchCover;
   try{
    if(!inAppOpenScreen())return;
+   // Start the load immediately, in parallel with the entitlement
+   // fetch: waiting for the fetch first eats into the short
+   // launch window and the ad lands after it closes.
+   preloadAppOpen();
    await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
    // Keep waiting inside the window: consent or the load itself
    // can land a few seconds in, and a single early attempt would
@@ -848,7 +852,11 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  function updateBanner(){
   const el=$('.adBanner');if(!el)return;
   const show=adEligible('banner')&&!inAppOpenScreen()&&!appOpenPresentationId;
-  el.hidden=!show;el.textContent=show?t('banner'):'';
+  // Reserve the banner space whenever the banner is eligible, even
+  // while the launch cover hides the native banner: toggling the
+  // placeholder would shift the whole screen up when the banner
+  // appears after the cover closes.
+  el.hidden=!adEligible('banner');el.textContent=adEligible('banner')?t('banner'):'';
   const ads=adsPlugin();if(!ads)return;
   if(show){
    if(bannerShown)return;
