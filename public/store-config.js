@@ -7,6 +7,7 @@ globalThis.HitoikiStoreConfig = {
   revenueCatApiKey: { android: '', ios: '' },
   entitlementId: 'premium',
   admobProduction: false,
+  buildId: '',
   admob: {
     android: {
       appId: 'ca-app-pub-3940256099942544~3347511713',

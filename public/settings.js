@@ -713,7 +713,7 @@
       // guards, so a screenshot shows why ads are or are not up.
       const dbg=document.createElement('div');
       dbg.style.cssText='font-size:11px;opacity:.55;padding:6px 14px 10px';
-      const paint=()=>{const d=ctx.adDebug?.()||{};const ao=d.appOpenState||(d.appOpenReady?'ready':'none');dbg.textContent=`Ads: consent=${d.consentOk?'ok':'blocked'} formGuard=${d.formGuard?'on':'off'} appOpen=${ao}${d.appOpenError?`(${d.appOpenError})`:''} appOpenGuard=${d.appOpenGuard?'on':'off'}`};
+      const paint=()=>{const d=ctx.adDebug?.()||{};const ao=d.appOpenState||(d.appOpenReady?'ready':'none');dbg.textContent=`Ads: consent=${d.consentOk?'ok':'blocked'} formGuard=${d.formGuard?'on':'off'} appOpen=${ao}${d.appOpenError?`(${d.appOpenError})`:''} appOpenGuard=${d.appOpenGuard?'on':'off'} build=${d.appVersion||'?'}`};
       paint();other.append(dbg);
       setTimeout(paint,1500);setTimeout(paint,4000);
     }

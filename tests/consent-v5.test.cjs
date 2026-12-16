@@ -37,7 +37,7 @@ async function browserWithAdMob(admob,preset={}){
  const sync=async()=>{for(let i=0;i<16;i++)await new Promise(r=>setImmediate(r))};
  function load(name){vm.runInContext(fs.readFileSync(path.join(__dirname,'../public',name),'utf8'),runtime)}
  load('i18n.js');load('records.js');load('store-config.js');
- vm.runInContext(`HitoikiStoreConfig.revenueCatApiKey.android='test-key'`,runtime);
+ vm.runInContext(`HitoikiStoreConfig.revenueCatApiKey.android='test-key';HitoikiStoreConfig.buildId='test-build-1'`,runtime);
  local.setItem('hitoiki.records.2',vm.runInContext(`JSON.stringify(Records.fresh(${Date.now()},'ja'))`,runtime));
  for(const [k,v] of Object.entries(preset))local.setItem(k,v);
  load('app.js');await sync();
@@ -108,7 +108,7 @@ test('persistent consent info failure keeps ads blocked but the app boots',async
 
 test('consent form crash guard skips the form after a crashed attempt',async()=>{
  const {admob,calls}=fakeAdMob(()=>({status:'REQUIRED',isConsentFormAvailable:true,canRequestAds:false}));
- const a=await browserWithAdMob(admob,{'hitoiki.consentFormPending':String(Date.now())});
+ const a=await browserWithAdMob(admob,{'hitoiki.consentFormPending':JSON.stringify({t:Date.now(),v:'test-build-1'})});
  assert.equal(a.app.page,'home','app still opens');
  assert.equal(calls.showConsentForm,0,'form not shown again while the guard is active');
  assert.equal(calls.showBanner,0,'ads stay blocked without consent');
@@ -116,10 +116,27 @@ test('consent form crash guard skips the form after a crashed attempt',async()=>
 
 test('app open crash guard skips the launch ad after a crashed attempt',async()=>{
  const {admob,calls}=fakeAdMob(()=>({status:'NOT_REQUIRED',isConsentFormAvailable:false,canRequestAds:true}));
- const a=await browserWithAdMob(admob,{'hitoiki.setupDone':'1','hitoiki.appOpenPending':String(Date.now())});
+ const a=await browserWithAdMob(admob,{'hitoiki.setupDone':'1','hitoiki.appOpenPending':JSON.stringify({t:Date.now(),v:'test-build-1'})});
  assert.equal(a.app.page,'home','app still opens');
  assert.equal(calls.showAppOpen||0,0,'launch ad skipped while the guard is active');
  assert.equal(calls.showBanner,1,'banner still works');
+});
+
+test('a legacy crash marker without a version does not guard this build',async()=>{
+ const {admob,calls}=fakeAdMob(n=>n===1?{status:'REQUIRED',isConsentFormAvailable:true,canRequestAds:false}:{status:'OBTAINED',isConsentFormAvailable:true,canRequestAds:true});
+ const a=await browserWithAdMob(admob,{'hitoiki.setupDone':'1','hitoiki.consentFormPending':String(Date.now()),'hitoiki.appOpenPending':String(Date.now())});
+ assert.equal(a.app.page,'home','app still opens');
+ assert.equal(calls.showConsentForm,1,'the form is retried: the old marker belongs to another build');
+ assert.equal(calls.showAppOpen||0,1,'the launch ad is retried: the old marker belongs to another build');
+ assert.equal(a.local.getItem('hitoiki.consentFormPending'),null,'the stale form marker is cleared');
+ assert.equal(a.local.getItem('hitoiki.appOpenPending'),null,'the stale app open marker is cleared');
+});
+
+test('a crash marker from another build does not guard this build',async()=>{
+ const {admob,calls}=fakeAdMob(()=>({status:'NOT_REQUIRED',isConsentFormAvailable:false,canRequestAds:true}));
+ const a=await browserWithAdMob(admob,{'hitoiki.setupDone':'1','hitoiki.appOpenPending':JSON.stringify({t:Date.now(),v:'test-build-0'})});
+ assert.equal(calls.showAppOpen||0,1,'launch ad shown: the marker is from the previous build');
+ assert.equal(a.local.getItem('hitoiki.appOpenPending'),null,'the other-build marker is cleared');
 });
 
 test('launch ad shows for a returning user without a crash guard',async()=>{

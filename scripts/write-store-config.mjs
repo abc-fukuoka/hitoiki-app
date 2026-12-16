@@ -110,6 +110,10 @@ const cfg = {
   },
   entitlementId: 'premium',
   admobProduction: production,
+  // Identifies this exact build for the ad crash guards: a crash
+  // marker written by another build must not suppress ads in this
+  // one. Codemagic provides CM_BUILD_ID (unique per build).
+  buildId: env.CM_BUILD_ID || env.CM_COMMIT || '',
   admob: {
     android: {
       appId: env.ADMOB_ANDROID_APP_ID || 'ca-app-pub-3940256099942544~3347511713',

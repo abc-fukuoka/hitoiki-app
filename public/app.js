@@ -487,19 +487,65 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  // and cleared when the step returns. If the process died during
  // the step, the marker survives and the step is skipped for 24h,
  // so the app always opens and only that ad step stays off.
+ // The marker carries the version/build that wrote it: a marker
+ // from another build never guards this one, so updating the app
+ // always retries the step instead of inheriting a previous
+ // build's crash. Legacy markers (a bare timestamp from before
+ // versioning) count as another build's.
  const FORM_MARK='hitoiki.consentFormPending',APPOPEN_MARK='hitoiki.appOpenPending';
- function crashGuardActive(key){try{const t=+localStorage.getItem(key)||0;return !!t&&Date.now()-t<86400000}catch{return false}}
+ const FALLBACK_BUILD_ID='dev';
+ let appVersionId=null,appVersionPromise=null;
+ function syncBuildId(){const b=storeCfg().buildId;return typeof b==='string'&&b?b:FALLBACK_BUILD_ID}
+ // The version identity for crash markers: the native build
+ // (versionCode) from Capacitor's App plugin when available,
+ // else the build ID baked into store-config at build time,
+ // else a constant (web/tests). Resolved once and cached;
+ // gating paths await it so a marker is never judged against
+ // a provisional identity.
+ function ensureAppVersion(){
+  if(appVersionId)return Promise.resolve(appVersionId);
+  if(!appVersionPromise){
+   appVersionPromise=(async()=>{
+    try{
+     const app=cap().App;
+     if(app&&typeof app.getInfo==='function'){
+      const info=await Promise.race([app.getInfo(),sleep(2000).then(()=>null)]);
+      const id=info&&(info.build??info.version);
+      if(id!==undefined&&id!==null&&String(id))return appVersionId=String(id);
+     }
+    }catch{}
+    return appVersionId=syncBuildId();
+   })();
+  }
+  return appVersionPromise;
+ }
+ ensureAppVersion();
+ function currentVersionId(){return appVersionId||syncBuildId()}
+ function readCrashMark(key){
+  try{
+   const raw=localStorage.getItem(key);if(!raw)return null;
+   try{const m=JSON.parse(raw);if(m&&typeof m==='object'&&+m.t)return{t:+m.t,v:m.v===undefined||m.v===null?'':String(m.v)}}catch{}
+   const t=+raw;return t?{t,v:''}:null;
+  }catch{return null}
+ }
+ function crashGuardActive(key){
+  const m=readCrashMark(key);if(!m)return false;
+  if(m.v!==currentVersionId()){if(appVersionId)clearCrashMark(key);return false}
+  if(Date.now()-m.t>=86400000){clearCrashMark(key);return false}
+  return true;
+ }
  function formCrashGuardActive(){return crashGuardActive(FORM_MARK)}
  function appOpenCrashGuardActive(){return crashGuardActive(APPOPEN_MARK)}
- function setCrashMark(key){try{localStorage.setItem(key,String(Date.now()))}catch{}}
+ async function setCrashMark(key){await ensureAppVersion();try{localStorage.setItem(key,JSON.stringify({t:Date.now(),v:currentVersionId()}))}catch{}}
  function clearCrashMark(key){try{localStorage.removeItem(key)}catch{}}
  async function fetchConsentOk(admob){
   for(let attempt=0;attempt<2;attempt++){
    try{
     let info=await admob.requestConsentInfo();
     if(info?.isConsentFormAvailable&&info.status==='REQUIRED'){
+     await ensureAppVersion();
      if(formCrashGuardActive())return false;
-     setCrashMark(FORM_MARK);
+     await setCrashMark(FORM_MARK);
      try{await admob.showConsentForm()}finally{clearCrashMark(FORM_MARK)}
      info=await admob.requestConsentInfo();
     }
@@ -543,19 +589,20 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     },
     async showAppOpen(beforeShow){
      if(!consentOk||!ids.appOpen)return false;
-     if(appOpenCrashGuardActive())return false;
+     await ensureAppVersion();
+     if(appOpenCrashGuardActive()){appOpenState='failed';appOpenError='appopen-guard';return false}
      const native=cap().HitoikiAppOpen;
      if(native&&typeof native.showAppOpenWithRequest==='function'){
       installAppOpenDispatchers();
       if(beforeShow&&!beforeShow())return false;
-      setCrashMark(APPOPEN_MARK);
+      await setCrashMark(APPOPEN_MARK);
       try{return await appOpenNativeCall(rid=>native.showAppOpenWithRequest({requestId:rid}),appOpenShowCallbacks,'appopen',30000)}
       finally{clearCrashMark(APPOPEN_MARK)}
      }
      if(typeof admob.showAppOpen!=='function')return false;
      if(typeof admob.isAppOpenLoaded==='function'){const loaded=await admob.isAppOpenLoaded();if(loaded?.value!==true)return false}
      if(beforeShow&&!beforeShow())return false;
-     setCrashMark(APPOPEN_MARK);
+     await setCrashMark(APPOPEN_MARK);
      try{await admob.showAppOpen();return true}
      finally{clearCrashMark(APPOPEN_MARK)}
     },
@@ -631,8 +678,14 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    let result={ok:false,reason:'no-consent'};
    if(consentOk){
     appOpenConsentRetries=0;
-    try{const r=await ads.preloadAppOpen();result=r===true?{ok:true,reason:''}:(r&&typeof r==='object'?r:{ok:false,reason:'load-failed'})}
-    catch{result={ok:false,reason:'exception'}}
+    await ensureAppVersion();
+    // While this build's crash guard is active the ad can never
+    // show, so skip the load and say why on the debug line.
+    if(appOpenCrashGuardActive())result={ok:false,reason:'appopen-guard'};
+    else{
+     try{const r=await ads.preloadAppOpen();result=r===true?{ok:true,reason:''}:(r&&typeof r==='object'?r:{ok:false,reason:'load-failed'})}
+     catch{result={ok:false,reason:'exception'}}
+    }
    }
    appOpenReady=result.ok===true;
    appOpenState=appOpenReady?'ready':'failed';
@@ -1301,7 +1354,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   };
   return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
