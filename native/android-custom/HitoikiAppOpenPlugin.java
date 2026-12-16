@@ -1,6 +1,10 @@
 package jp.abc.hitoiki;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -11,178 +15,285 @@ import com.google.android.gms.ads.AdError;
 import com.google.android.gms.ads.AdRequest;
 import com.google.android.gms.ads.FullScreenContentCallback;
 import com.google.android.gms.ads.LoadAdError;
+import com.google.android.gms.ads.MobileAds;
 import com.google.android.gms.ads.appopen.AppOpenAd;
 
-/**
- * App Open 広告のネイティブ実装（出荷経路の Capacitor ビルド用）。
- *
- * 読み込み・表示の結果はリクエストID付きで JS へ返す:
- *   window.__hitoikiAppOpenLoad(loaded, requestId, code, message)
- *   window.__hitoikiAppOpen(shown, requestId, code, message)
- * JS 側はこのコールバックでしか「読み込み完了」と判定しないため、
- * ロード失敗・期限切れ・表示失敗はすべて false になる。失敗時は
- * LoadAdError / AdError のコード（配信なし=3、リクエスト不正=1、
- * ネットワーク=2 等）と短いメッセージも渡し、実機のデバッグ表示で
- * 原因が分かるようにする。ネイティブ側で起きた失敗（引数不正・
- * 例外・未読み込み等）はコード -1 と理由文字列で返す。
- * MobileAds の初期化と同意（UMP）は AdMob プラグイン側の
- * initialize が担い、JS は初期化完了後にだけ読み込みを依頼する。
- */
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.List;
+
+/** App Open only. Never substitutes an interstitial. All ad state and SDK
+ * load/show operations are serialized on Android's main thread. */
 @CapacitorPlugin(name = "HitoikiAppOpen")
 public class HitoikiAppOpenPlugin extends Plugin {
-    // App Open 広告は読み込みから4時間で期限切れになる。
+    private static final String TAG = "HitoikiAppOpen";
     private static final long AD_EXPIRY_MS = 4L * 60 * 60 * 1000;
-
-    private AppOpenAd appOpenAd = null;
-    private long loadTimeMs = 0;
-    private boolean isShowingAd = false;
+    private static final long LOAD_TIMEOUT_MS = 40000L;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private AppOpenAd appOpenAd;
+    private long loadTimeMs;
+    private String loadedUnit = "";
+    private String loadingUnit = "";
+    private boolean isLoadingAd;
+    private boolean isShowingAd;
+    private boolean destroyed;
+    private boolean sdkReady;
+    private long loadGeneration;
+    private final List<String> loadRequests = new ArrayList<>();
+    private Runnable loadTimeout;
 
     private boolean isAdAvailable() {
-        return appOpenAd != null && System.currentTimeMillis() - loadTimeMs < AD_EXPIRY_MS;
+        return appOpenAd != null && SystemClock.elapsedRealtime() - loadTimeMs < AD_EXPIRY_MS;
     }
 
-    private static String jsArg(String value) {
-        return (value == null ? "" : value).replace("\\", "\\\\").replace("'", "\\'");
+    private static String jsString(String value) {
+        String safe = value == null ? "" : value;
+        return JSONObject.quote(safe.replace("\u2028", " ").replace("\u2029", " "));
     }
 
-    // Error messages go into a JS string literal on the debug line:
-    // flatten whitespace, keep them short, then escape.
-    private static String jsMessage(String value) {
-        if (value == null) return "";
-        String cleaned = value.replaceAll("[\\r\\n\\t]+", " ").trim();
-        if (cleaned.length() > 80) cleaned = cleaned.substring(0, 80);
-        return jsArg(cleaned);
+    private static String shortMessage(String value) {
+        String message = value == null ? "" : value.replaceAll("[\\r\\n\\t]+", " ").trim();
+        return message.length() > 240 ? message.substring(0, 240) : message;
     }
 
     private void evaluateJs(String js) {
-        Activity activity = getActivity();
-        if (activity == null || getBridge() == null || getBridge().getWebView() == null) return;
-        activity.runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+        // Check again on the main thread: the Activity or WebView can be
+        // destroyed while a request is in flight.
+        ui.post(() -> {
+            Activity activity = getActivity();
+            if (destroyed || activity == null || activity.isDestroyed() ||
+                    getBridge() == null || getBridge().getWebView() == null) return;
+            try {
+                getBridge().getWebView().evaluateJavascript(js, null);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "WebView callback unavailable", e);
+            }
+        });
     }
 
     private void reportLoad(boolean loaded, String requestId, int code, String message) {
         evaluateJs("window.__hitoikiAppOpenLoad&&window.__hitoikiAppOpenLoad("
-                + loaded + ",'" + jsArg(requestId) + "'," + code + ",'" + jsMessage(message) + "')");
-    }
-
-    private void reportLoad(boolean loaded, String requestId) {
-        reportLoad(loaded, requestId, 0, "");
+                + loaded + "," + jsString(requestId) + "," + code + "," + jsString(shortMessage(message)) + ")");
     }
 
     private void reportShown(boolean shown, String requestId, int code, String message) {
         evaluateJs("window.__hitoikiAppOpen&&window.__hitoikiAppOpen("
-                + shown + ",'" + jsArg(requestId) + "'," + code + ",'" + jsMessage(message) + "')");
+                + shown + "," + jsString(requestId) + "," + code + "," + jsString(shortMessage(message)) + ")");
     }
 
-    private void reportShown(boolean shown, String requestId) {
-        reportShown(shown, requestId, 0, "");
+    private void finishLoad(long generation, AppOpenAd ad, int code, String message) {
+        if (destroyed || generation != loadGeneration || !isLoadingAd) return;
+        if (loadTimeout != null) ui.removeCallbacks(loadTimeout);
+        loadTimeout = null;
+        isLoadingAd = false;
+        appOpenAd = ad;
+        loadedUnit = ad == null ? "" : loadingUnit;
+        if (ad == null) loadTimeMs = 0;
+        loadingUnit = "";
+        List<String> ids = new ArrayList<>(loadRequests);
+        loadRequests.clear();
+        for (String id : ids) reportLoad(ad != null, id, code, message);
+    }
+
+    private void startSdkLoad(long generation, String adId) {
+        if (destroyed || !isLoadingAd || generation != loadGeneration) return;
+        try {
+            // AppOpenAd.load must run on the UI thread, not on Capacitor's
+            // plugin worker. Time expiry from the request, conservatively.
+            loadTimeMs = SystemClock.elapsedRealtime();
+            Log.i(TAG, "load start mainThread=" + (Looper.myLooper() == Looper.getMainLooper()) + " unit=" + adId);
+            AppOpenAd.load(getContext().getApplicationContext(), adId,
+                    new AdRequest.Builder().build(), new AppOpenAd.AppOpenAdLoadCallback() {
+                @Override public void onAdLoaded(AppOpenAd ad) {
+                    ui.post(() -> {
+                        Log.i(TAG, "load success unit=" + adId);
+                        finishLoad(generation, ad, 0, "");
+                    });
+                }
+
+                @Override public void onAdFailedToLoad(LoadAdError error) {
+                    ui.post(() -> {
+                        // Full SDK diagnostics (domain, cause, response info)
+                        // remain in logcat, with compact detail in JS.
+                        Log.w(TAG, "load failed unit=" + adId + " " + error);
+                        finishLoad(generation, null, error.getCode(), error.getDomain() + ": " + error.getMessage());
+                    });
+                }
+            });
+        } catch (RuntimeException e) {
+            Log.e(TAG, "AppOpenAd.load exception", e);
+            finishLoad(generation, null, -1, "load-exception:" + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    private void preloadOnUi(String adId, String requestId) {
+        if (destroyed) return;
+        if (adId == null || !adId.matches("^ca-app-pub-[0-9]+/[0-9]+$") ||
+                requestId == null || requestId.isEmpty()) {
+            reportLoad(false, requestId, -1, "invalid-args-or-unit");
+            return;
+        }
+        if (isAdAvailable() && adId.equals(loadedUnit)) {
+            reportLoad(true, requestId, 0, "");
+            return;
+        }
+        if (isLoadingAd) {
+            if (adId.equals(loadingUnit)) loadRequests.add(requestId);
+            else reportLoad(false, requestId, -1, "different-unit-loading");
+            return;
+        }
+        appOpenAd = null;
+        loadedUnit = "";
+        loadingUnit = adId;
+        loadRequests.add(requestId);
+        isLoadingAd = true;
+        long generation = ++loadGeneration;
+        loadTimeout = () -> {
+            Log.w(TAG, "load/initialization timed out unit=" + adId);
+            finishLoad(generation, null, -1, "native-load-timeout");
+        };
+        ui.postDelayed(loadTimeout, LOAD_TIMEOUT_MS);
+
+        if (sdkReady) {
+            startSdkLoad(generation, adId);
+            return;
+        }
+
+        // The community plugin initializes first. Wait for the actual
+        // SDK completion callback as an additional barrier after JS's
+        // consent gate. Repeated initialization on the same SDK is safe;
+        // keep its potentially blocking work off the UI thread.
+        try {
+            final android.content.Context context = getContext().getApplicationContext();
+            new Thread(() -> {
+                try {
+                    MobileAds.initialize(context, status -> ui.post(() -> {
+                        if (destroyed) return;
+                        sdkReady = true;
+                        Log.i(TAG, "MobileAds initialization callback received");
+                        startSdkLoad(generation, adId);
+                    }));
+                } catch (RuntimeException e) {
+                    ui.post(() -> {
+                        Log.e(TAG, "MobileAds initialization exception", e);
+                        finishLoad(generation, null, -1, "init-exception:" + e.getClass().getSimpleName() + ": " + e.getMessage());
+                    });
+                }
+            }, "hitoiki-appopen-init").start();
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Unable to start initialization", e);
+            finishLoad(generation, null, -1, "init-start-exception:" + e.getClass().getSimpleName());
+        }
     }
 
     @PluginMethod
     public void preloadAppOpenWithRequest(PluginCall call) {
         String adId = call.getString("adId");
         String requestId = call.getString("requestId");
-        if (adId == null || adId.isEmpty() || requestId == null || requestId.isEmpty()) {
-            reportLoad(false, requestId, -1, "invalid-args");
-            call.resolve();
-            return;
-        }
-        if (isAdAvailable()) {
-            reportLoad(true, requestId);
-            call.resolve();
-            return;
-        }
-        appOpenAd = null;
-        try {
-            AppOpenAd.load(
-                    getContext(),
-                    adId,
-                    new AdRequest.Builder().build(),
-                    new AppOpenAd.AppOpenAdLoadCallback() {
-                        @Override
-                        public void onAdLoaded(AppOpenAd ad) {
-                            appOpenAd = ad;
-                            loadTimeMs = System.currentTimeMillis();
-                            reportLoad(true, requestId);
-                        }
-
-                        @Override
-                        public void onAdFailedToLoad(LoadAdError loadAdError) {
-                            appOpenAd = null;
-                            // Keep the SDK error code/message: no-fill (3),
-                            // invalid request (1) and network (2) need
-                            // different fixes, and false alone hides which.
-                            reportLoad(false, requestId, loadAdError.getCode(), loadAdError.getMessage());
-                        }
-                    });
-        } catch (Exception e) {
-            // A load failure must never take the app down with it.
-            appOpenAd = null;
-            reportLoad(false, requestId, -1, "exception:" + e.getClass().getSimpleName());
-        }
-        call.resolve();
+        ui.post(() -> preloadOnUi(adId, requestId));
+        call.resolve(); // JS waits for the request-ID callback, not this ack.
     }
 
     @PluginMethod
     public void showAppOpenWithRequest(PluginCall call) {
         String requestId = call.getString("requestId");
-        if (requestId == null || requestId.isEmpty() || isShowingAd || !isAdAvailable()) {
-            // 読み込み完了が確認できない広告は表示しない。理由は
-            // デバッグ表示で区別できるようコード -1 で残す。
-            String reason = (requestId == null || requestId.isEmpty()) ? "invalid-args"
-                    : isShowingAd ? "already-showing" : "not-loaded";
+        // Pass the JS deadline as a decimal string to avoid JSON number
+        // coercion; also accept an integral value from older callers.
+        Long deadline = call.getLong("deadlineMs");
+        if (deadline == null) {
+            try { deadline = Long.valueOf(call.getString("deadlineMs")); }
+            catch (RuntimeException ignored) { /* invalid/missing: fail closed */ }
+        }
+        final Long showDeadline = deadline;
+        ui.post(() -> showOnUi(requestId, showDeadline));
+        call.resolve();
+    }
+
+    private void showOnUi(String requestId, Long deadline) {
+        if (destroyed) return;
+        Activity activity = getActivity();
+        String reason = requestId == null || requestId.isEmpty() ? "invalid-args"
+                : deadline == null || deadline <= 0 ? "missing-deadline"
+                : System.currentTimeMillis() >= deadline ? "window-expired"
+                : isShowingAd ? "already-showing"
+                : !isAdAvailable() ? "not-loaded-or-expired"
+                : activity == null || activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()
+                    ? "activity-not-foreground" : "";
+        if (!reason.isEmpty()) {
+            if (!isAdAvailable()) appOpenAd = null;
             reportShown(false, requestId, -1, reason);
-            call.resolve();
             return;
         }
         AppOpenAd ad = appOpenAd;
-        ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-            @Override
-            public void onAdShowedFullScreenContent() {
-                isShowingAd = true;
-                reportShown(true, requestId);
-            }
-
-            @Override
-            public void onAdDismissedFullScreenContent() {
-                isShowingAd = false;
-                appOpenAd = null;
-            }
-
-            @Override
-            public void onAdFailedToShowFullScreenContent(AdError adError) {
-                isShowingAd = false;
-                appOpenAd = null;
-                reportShown(false, requestId, adError.getCode(), adError.getMessage());
-            }
-        });
-        Activity activity = getActivity();
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
-            reportShown(false, requestId, -1, "activity-finishing");
-            call.resolve();
-            return;
-        }
-        activity.runOnUiThread(() -> {
-            try {
-                if (activity.isFinishing() || activity.isDestroyed()) {
-                    reportShown(false, requestId, -1, "activity-finishing");
-                    return;
+        // Consume before show. A preload after onAdShowed may cache a
+        // different ad; dismissal of this one must NOT erase that cache.
+        appOpenAd = null;
+        loadedUnit = "";
+        isShowingAd = true;
+        try {
+            ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+                @Override public void onAdShowedFullScreenContent() {
+                    ui.post(() -> {
+                        if (!destroyed) {
+                            Log.i(TAG, "show success request=" + requestId);
+                            reportShown(true, requestId, 0, "");
+                        }
+                    });
                 }
-                ad.show(activity);
-            } catch (Exception e) {
-                // Showing must never crash the host app.
-                isShowingAd = false;
-                appOpenAd = null;
-                reportShown(false, requestId, -1, "exception:" + e.getClass().getSimpleName());
-            }
-        });
-        call.resolve();
+
+                @Override public void onAdDismissedFullScreenContent() {
+                    ui.post(() -> {
+                        isShowingAd = false;
+                        evaluateJs("window.__hitoikiAppOpenDismissed&&window.__hitoikiAppOpenDismissed(" + jsString(requestId) + ")");
+                    });
+                }
+
+                @Override public void onAdFailedToShowFullScreenContent(AdError error) {
+                    ui.post(() -> {
+                        isShowingAd = false;
+                        Log.w(TAG, "show failed " + error);
+                        reportShown(false, requestId, error.getCode(), error.getDomain() + ": " + error.getMessage());
+                    });
+                }
+            });
+            ad.show(activity);
+        } catch (RuntimeException e) {
+            isShowingAd = false;
+            Log.e(TAG, "AppOpenAd.show exception", e);
+            reportShown(false, requestId, -1, "show-exception:" + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
     }
 
     @PluginMethod
     public void isAppOpenLoaded(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("value", isAdAvailable());
-        call.resolve(result);
+        ui.post(() -> {
+            JSObject result = new JSObject();
+            result.put("value", !destroyed && isAdAvailable() && !isShowingAd);
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod
+    public void isAppOpenShowing(PluginCall call) {
+        ui.post(() -> {
+            JSObject result = new JSObject();
+            result.put("value", !destroyed && isShowingAd);
+            call.resolve(result);
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        ui.post(() -> {
+            destroyed = true;
+            ++loadGeneration;
+            if (loadTimeout != null) ui.removeCallbacks(loadTimeout);
+            loadTimeout = null;
+            isLoadingAd = false;
+            isShowingAd = false;
+            loadRequests.clear();
+            appOpenAd = null;
+        });
+        super.handleOnDestroy();
     }
 }

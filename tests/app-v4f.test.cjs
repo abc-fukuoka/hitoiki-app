@@ -406,7 +406,7 @@ test('bridge app open: readiness needs the native load callback',async()=>{
  await new Promise(r=>setTimeout(r,20));
  assert.equal(settled,false,'a mismatched load callback is ignored');
  window.__hitoikiAppOpenLoad(false,capturedRid);
- assert.equal(await pending,false,'a failed load is not ready');
+ assert.equal((await pending).ok,false,'a failed load is not ready');
 });
 
 test('bridge app open: load timeout and missing preload API are not ready',async()=>{
@@ -417,17 +417,17 @@ test('bridge app open: load timeout and missing preload API are not ready',async
   adsShowPrivacyOptions(){},adsPrivacyRequired:()=>'false'
  },{fakeTimers:true});
  const pending=window.Capacitor.Plugins.HitoikiAds.preloadAppOpen();
- const timer=[...timers.values()].find(t=>t.delay===10000);
+ const timer=[...timers.values()].find(t=>t.delay===45000);
  assert.ok(timer,'a load timeout is armed');
  timer.fn();
- assert.equal(await pending,false,'an unconfirmed load times out as not ready');
+ assert.equal((await pending).ok,false,'an unconfirmed load times out as not ready');
 
  const noPreload=loadBridge({...baseNative,
   adsInit(){},adsCanRequestAds:()=>'true',adsShowBanner(){},adsHideBanner(){},
   adsShowAppOpenWithRequest(){},
   adsShowPrivacyOptions(){},adsPrivacyRequired:()=>'false'
  });
- assert.equal(await noPreload.window.Capacitor.Plugins.HitoikiAds.preloadAppOpen(),false,'show API presence alone never counts as loaded');
+ assert.equal((await noPreload.window.Capacitor.Plugins.HitoikiAds.preloadAppOpen()).ok,false,'show API presence alone never counts as loaded');
 });
 
 test('bridge delivered: missing or malformed native record rejects',async()=>{

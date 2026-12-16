@@ -193,62 +193,60 @@
       });
     },
     preloadAppOpen: function () {
-      // Readiness means the native load actually completed. The
-      // native side reports success/failure through
-      // window.__hitoikiAppOpenLoad(loaded, requestId); until that
-      // callback confirms a load (or the timeout passes) the ad is
-      // not ready and must not be shown. The mere presence of a
-      // show API never counts as loaded.
-      if (typeof B.adsPreloadAppOpenWithRequest === 'function') {
-        return new Promise(function (resolve) {
-          var settled = false;
-          var loadRequestId = 'appopen-load-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
-          function done(v) {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            if (window.__hitoikiAppOpenLoad === handler) window.__hitoikiAppOpenLoad = null;
-            resolve(v === true);
-          }
-          var timer = setTimeout(function () { done(false); }, 10000);
-          var handler = function (loaded, resultRequestId) {
-            if (resultRequestId == null || String(resultRequestId) !== loadRequestId) return;
-            done(loaded === true || loaded === 'true');
-          };
-          window.__hitoikiAppOpenLoad = handler;
-          try { B.adsPreloadAppOpenWithRequest(loadRequestId); } catch (e) { done(false); }
-        });
-      }
-      // Without the request-ID load callback there is no way to
-      // prove a load completed, so the ad is simply not ready.
-      return Promise.resolve(false);
-    },
-    showAppOpen: function () {
-      // Showing goes through the request-ID entry point only; the
-      // native side answers via window.__hitoikiAppOpen(shown, id)
-      // and reports false when no loaded ad is available.
-      if (typeof B.adsShowAppOpenWithRequest !== 'function') return Promise.resolve(false);
+      // Preserve request-ID and SDK diagnostics in the manual WebView
+      // path as well. No load callback means no confirmed loaded ad.
+      if (typeof B.adsPreloadAppOpenWithRequest !== 'function')
+        return Promise.resolve({ok:false,reason:'unsupported'});
       return new Promise(function (resolve) {
         var settled = false;
-        var adRequestId = 'appopen-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
-        function done(v) {
+        var rid = 'appopen-load-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
+        function done(result) {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          window.__hitoikiAd = null;
-          window.__hitoikiAppOpen = null;
-          resolve(v);
+          if (window.__hitoikiAppOpenLoad === handler) window.__hitoikiAppOpenLoad = null;
+          resolve(result);
         }
-        var timer = setTimeout(function () { done(false); }, 30000);
-        var handler = function (v, resultRequestId) {
-          if (resultRequestId == null || String(resultRequestId) !== adRequestId) return;
-          done(v);
+        var timer = setTimeout(function () { done({ok:false,reason:'timeout'}); }, 45000);
+        var handler = function (loaded, resultRequestId, code, message) {
+          if (resultRequestId == null || String(resultRequestId) !== rid) return;
+          var ok = loaded === true || loaded === 'true';
+          var hasCode = code != null && code !== '' && Number.isFinite(Number(code));
+          done({ok:ok,reason:ok?'':hasCode?'load-error:'+Number(code):'callback-false',
+            code:hasCode?Number(code):null,message:typeof message==='string'?message.slice(0,240):''});
         };
+        window.__hitoikiAppOpenLoad = handler;
+        try { B.adsPreloadAppOpenWithRequest(rid); }
+        catch (e) { done({ok:false,reason:'exception',message:String(e && e.message || e).slice(0,240)}); }
+      });
+    },
+    showAppOpen: function () {
+      if (typeof B.adsShowAppOpenWithRequest !== 'function') return Promise.resolve({ok:false,reason:'unsupported'});
+      return new Promise(function (resolve) {
+        var settled = false;
+        var rid = 'appopen-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
+        function done(result) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (window.__hitoikiAd === handler) window.__hitoikiAd = null;
+          if (window.__hitoikiAppOpen === handler) window.__hitoikiAppOpen = null;
+          resolve(result);
+        }
+        var timer = setTimeout(function () { done({ok:false,reason:'timeout'}); }, 30000);
+        var handler = function (shown, resultRequestId, code, message) {
+          if (resultRequestId == null || String(resultRequestId) !== rid) return;
+          var ok = shown === true || shown === 'true';
+          var hasCode = code != null && code !== '' && Number.isFinite(Number(code));
+          done({ok:ok,reason:ok?'':hasCode?'show-error:'+Number(code):'callback-false',
+            code:hasCode?Number(code):null,message:typeof message==='string'?message.slice(0,240):''});
+        };
+        // Maintain compatibility with a manual native implementation
+        // that reports the App Open result via the shared callback.
         window.__hitoikiAd = handler;
         window.__hitoikiAppOpen = handler;
-        try {
-          B.adsShowAppOpenWithRequest(adRequestId);
-        } catch (e) { done(false); }
+        try { B.adsShowAppOpenWithRequest(rid); }
+        catch (e) { done({ok:false,reason:'exception',message:String(e && e.message || e).slice(0,240)}); }
       });
     },
     showPrivacyOptions: function () { B.adsShowPrivacyOptions(); return Promise.resolve(); },

@@ -167,12 +167,15 @@ test('the marker written during a show carries this build and is cleared after',
  assert.equal(a.local.getItem('hitoiki.appOpenPending'),null,'the marker is cleared when the show returns');
 });
 
-test('App.getInfo build wins over the store-config build ID',async()=>{
+test('store-config build ID wins over the App.getInfo build',async()=>{
+ // versionCode can stay 4 across rebuilt releases, so the
+ // generated per-build ID is the marker identity; a marker from
+ // a previous rebuild must not guard the new one.
  const calls=newCalls();
- const a=await browser({buildId:'build-7',capacitor:appOpenCapacitor(calls,{appBuild:'42'}),seed:(local,now)=>local.setItem('hitoiki.appOpenPending',mark(now,'42'))});
+ const a=await browser({buildId:'build-7',capacitor:appOpenCapacitor(calls,{appBuild:'42'}),seed:(local,now)=>local.setItem('hitoiki.appOpenPending',mark(now,'build-7'))});
  await a.sync();
- assert.equal(calls.load.length,0,'a marker stamped with the native build guards');
- assert.equal(a.app.ctx.adDebug().appVersion,'42');
+ assert.equal(calls.load.length,0,'a marker stamped with this build guards');
+ assert.equal(a.app.ctx.adDebug().appVersion,'build-7');
 });
 
 test('App.getInfo: a marker from the previous native build does not guard',async()=>{

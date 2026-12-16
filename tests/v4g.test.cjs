@@ -130,9 +130,9 @@ test('bridge app open: legacy show/preload APIs never count',async()=>{
   adsShowPrivacyOptions(){},adsPrivacyRequired:()=>'false'
  });
  const ads=window.Capacitor.Plugins.HitoikiAds;
- assert.equal(await ads.showAppOpen(),false,'no WithRequest entry point means not shown');
+ assert.equal((await ads.showAppOpen()).ok,false,'no WithRequest entry point means not shown');
  assert.equal(legacyShown,false,'the legacy show API is never called');
- assert.equal(await ads.preloadAppOpen(),false,'legacy loaded flag never counts as a confirmed load');
+ assert.equal((await ads.preloadAppOpen()).ok,false,'legacy loaded flag never counts as a confirmed load');
  assert.equal(legacyPreloaded,false);
 });
 
@@ -152,7 +152,7 @@ test('bridge app open: show settles only on the matching request ID',async()=>{
  await new Promise(r=>setTimeout(r,20));
  assert.equal(settled,false,'a mismatched show callback is ignored');
  window.__hitoikiAppOpen(true,capturedRid);
- assert.equal(await pending,true);
+ assert.equal((await pending).ok,true);
 });
 
 // --- App harness ----------------------------------------------------------
