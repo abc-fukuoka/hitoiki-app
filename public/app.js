@@ -428,8 +428,25 @@
  // The 1-minute video becomes eligible after 60 visible seconds but is
  // only shown at a natural break (navigation, returning home, closing a
  // dialog, finishing a share). App Open ads are preloaded and shown
- // only when ready before the main screen becomes interactive.
+ // only when ready inside the launch window (see below).
  let videoReady=false,appOpenReady=false,appOpenPreloading=false,bootInteractive=false;
+// App Open load state for the settings debug line: a device
+// screenshot must show whether the launch ad was ready, still
+// loading, or failed (and why), instead of a bare ready/none.
+let appOpenState='idle',appOpenError='';
+// Launch-ad window: the App Open ad may be shown after boot for
+// up to 8 seconds, but only while the user has not interacted
+// yet. A load that finishes after the old 2.5s boot wait (the
+// common case on real networks) still counts; any tap/keypress
+// closes the window so the ad never pops over active use.
+const LAUNCH_AD_WINDOW_MS=8000;
+let launchStartedAt=0,launchWindowOpen=false,launchAdAttempted=false,userInteracted=false,lastUserInteractionAt=0;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function launchWindowActive(){return launchWindowOpen&&!userInteracted&&Date.now()-launchStartedAt<=LAUNCH_AD_WINDOW_MS}
+function noteUserInteraction(){userInteracted=true;lastUserInteractionAt=Date.now()}
+window.addEventListener('pointerdown',noteUserInteraction,{capture:true,passive:true});
+window.addEventListener('touchstart',noteUserInteraction,{capture:true,passive:true});
+window.addEventListener('keydown',noteUserInteraction,{capture:true});
  function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
  // App Open load/show results from the native side are dispatched
  // by request ID (window.__hitoikiAppOpenLoad(loaded, requestId) /
@@ -442,14 +459,17 @@
   globalThis.__hitoikiAppOpenLoad=(loaded,rid)=>{const cb=appOpenLoadCallbacks.get(String(rid));if(cb){appOpenLoadCallbacks.delete(String(rid));cb(loaded===true||loaded==='true')}};
   globalThis.__hitoikiAppOpen=(shown,rid)=>{const cb=appOpenShowCallbacks.get(String(rid));if(cb){appOpenShowCallbacks.delete(String(rid));cb(shown===true||shown==='true')}};
  }
- function appOpenNativeCall(invoke,callbacks,prefix,timeoutMs){
+ function appOpenNativeCallDetailed(invoke,callbacks,prefix,timeoutMs){
   return new Promise(resolve=>{
    const rid=prefix+'-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e9).toString(36);
-   const timer=setTimeout(()=>{callbacks.delete(rid);resolve(false)},timeoutMs);
-   callbacks.set(rid,v=>{clearTimeout(timer);resolve(v===true)});
-   try{const r=invoke(rid);if(r&&typeof r.catch==='function')r.catch(()=>{callbacks.delete(rid);clearTimeout(timer);resolve(false)})}
-   catch{callbacks.delete(rid);clearTimeout(timer);resolve(false)}
+   const timer=setTimeout(()=>{callbacks.delete(rid);resolve({ok:false,reason:'timeout'})},timeoutMs);
+   callbacks.set(rid,v=>{clearTimeout(timer);resolve(v===true?{ok:true,reason:''}:{ok:false,reason:'callback-false'})});
+   try{const r=invoke(rid);if(r&&typeof r.catch==='function')r.catch(()=>{callbacks.delete(rid);clearTimeout(timer);resolve({ok:false,reason:'exception'})})}
+   catch{callbacks.delete(rid);clearTimeout(timer);resolve({ok:false,reason:'exception'})}
   });
+ }
+ function appOpenNativeCall(invoke,callbacks,prefix,timeoutMs){
+  return appOpenNativeCallDetailed(invoke,callbacks,prefix,timeoutMs).then(r=>r.ok);
  }
  // UMP consent gate. Ads may be requested only when the consent
  // state allows it (canRequestAds, or OBTAINED / NOT_REQUIRED when
@@ -510,14 +530,16 @@
     // callbacks. The community plugin's App Open methods are the
     // fallback (iOS), still gated on its loaded check.
     async preloadAppOpen(){
-     if(!consentOk||!ids.appOpen)return false;
+     if(!consentOk)return {ok:false,reason:'no-consent'};
+     if(!ids.appOpen)return {ok:false,reason:'no-unit'};
      const native=cap().HitoikiAppOpen;
      if(native&&typeof native.preloadAppOpenWithRequest==='function'){
       installAppOpenDispatchers();
-      return appOpenNativeCall(rid=>native.preloadAppOpenWithRequest({adId:ids.appOpen,requestId:rid}),appOpenLoadCallbacks,'appopen-load',10000);
+      return appOpenNativeCallDetailed(rid=>native.preloadAppOpenWithRequest({adId:ids.appOpen,requestId:rid}),appOpenLoadCallbacks,'appopen-load',10000);
      }
-     if(typeof admob.loadAppOpen!=='function'||typeof admob.showAppOpen!=='function')return false;
-     await admob.loadAppOpen({adId:ids.appOpen});const loaded=await admob.isAppOpenLoaded();return loaded?.value===true;
+     if(typeof admob.loadAppOpen!=='function'||typeof admob.showAppOpen!=='function')return {ok:false,reason:'unsupported'};
+     try{await admob.loadAppOpen({adId:ids.appOpen})}catch(e){return {ok:false,reason:'load-error'}}
+     const loaded=await admob.isAppOpenLoaded();return loaded?.value===true?{ok:true,reason:''}:{ok:false,reason:'not-loaded'};
     },
     async showAppOpen(beforeShow){
      if(!consentOk||!ids.appOpen)return false;
@@ -547,20 +569,20 @@
    async showBanner(){await bridge.showBanner?.()},
    async hideBanner(){await bridge.hideBanner?.()},
    async showInterstitial(kind,beforeShow){if(beforeShow&&!beforeShow())return false;return bridge.showInterstitial(kind)},
-   async preloadAppOpen(){if(typeof bridge.preloadAppOpen==='function')return bridge.preloadAppOpen();return false},
+   async preloadAppOpen(){if(typeof bridge.preloadAppOpen!=='function')return {ok:false,reason:'unsupported'};const r=await bridge.preloadAppOpen();return r===true?{ok:true,reason:''}:{ok:false,reason:'bridge-load-failed'}},
    async showAppOpen(beforeShow){if(typeof bridge.showAppOpen!=='function')return false;if(beforeShow&&!beforeShow())return false;return bridge.showAppOpen()},
    async showPrivacyOptions(){await bridge.showPrivacyOptions?.()},
    async privacyOptionsRequired(){return bridge.privacyOptionsRequired?bridge.privacyOptionsRequired():false}
   };
   return null;
  }
- function adsInit(){if(!adsReady){const a=adsPlugin();adsReady=a?(async()=>{try{await a.init()}catch{consentOk=false;adsReady=null}})():(consentOk=false,Promise.resolve())}return adsReady}
+ function adsInit(){if(!adsReady){const a=adsPlugin();adsReady=a?(async()=>{try{await a.init();if(consentOk)preloadAppOpen()}catch{consentOk=false;adsReady=null}})():(consentOk=false,Promise.resolve())}return adsReady}
  // Re-confirm the native ad-request permission right before loading ads;
  // a completed bridge init alone never counts as consent.
  function refreshConsent(){const bridge=cap().HitoikiAds;if(bridge&&typeof bridge.canRequestAds==='function'){try{consentOk=bridge.canRequestAds()===true}catch{consentOk=false}}return consentOk}
  function adDay(){const cal=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());return 1+Math.floor((cal(new Date())-cal(new Date(s.first)))/Records.DAY)}
  function adEligible(kind){if(needsSetup||entitlementState!=='free'||paid()||purchaseBusy||!adsPlugin())return false;const day=adDay();return kind==='banner'?day>=ADCFG.bannerDay:kind==='launch'?day>=ADCFG.launchDay:day>=ADCFG.returnDay}
- async function maybeInterstitial(kind){
+ async function maybeInterstitial(kind,opts={}){
   if(needsSetup||dataBusy()||entitlementState!=='free'||paid()||purchaseBusy||document.hidden||document.querySelector('dialog[open]')||adShowing||!adsPlugin())return false;
   if(!adEligible(kind))return false;
   const a=read(A,{}),now=Date.now();
@@ -570,16 +592,20 @@
    await adsInit();refreshConsent();
    if(!consentOk||needsSetup||entitlementState!=='free'||paid()||purchaseBusy||document.hidden||document.querySelector('dialog[open]'))return false;
    const ads=adsPlugin();if(!ads)return false;
-   const beforeShow=()=>!needsSetup&&entitlementState==='free'&&!paid()&&!purchaseBusy&&!document.hidden&&!document.querySelector('dialog[open]');
+   const beforeShow=()=>!needsSetup&&entitlementState==='free'&&!paid()&&!purchaseBusy&&!document.hidden&&!document.querySelector('dialog[open]')&&(kind!=='launch'||opts.background||!userInteracted);
    let shown=false;
    if(kind==='launch'){
-    // Launch uses preloaded App Open ads only. If the preload was not
-    // ready before the main screen became interactive, this launch
-    // simply starts without an ad; a regular interstitial is never
-    // substituted, and a late preload is never popped over the UI.
-    if(!initialLaunchDone&&bootInteractive)return false;
+    // Launch uses preloaded App Open ads only; a regular
+    // interstitial is never substituted. The initial launch may
+    // show while the launch window is open (load finished within
+    // 8s of boot and the user has not interacted yet); a
+    // background return may show only if the user has not
+    // interacted since coming back. Once the user is active, a
+    // late preload is never popped over the UI.
+    if(!opts.background&&bootInteractive&&!launchWindowActive())return false;
+    if(opts.background&&lastUserInteractionAt>(opts.returnedAt||0))return false;
     if(!appOpenReady)return false;
-    appOpenReady=false;
+    appOpenReady=false;appOpenState='idle';appOpenError='';
     if(ads.showAppOpen){try{shown=await ads.showAppOpen(beforeShow)}catch{shown=false}}
     preloadAppOpen();
    }else{
@@ -593,18 +619,74 @@
  // Returns the in-flight preload promise so callers (boot) can await
  // actual completion before judging readiness, instead of polling a
  // flag that may flip after the decision point.
+ let appOpenConsentRetries=0,appOpenRetryTimer=null;
  function preloadAppOpen(){
-  if(appOpenReady)return Promise.resolve(true);
+  if(appOpenReady){appOpenState='ready';return Promise.resolve(true)}
   if(appOpenPreloading&&appOpenPreloadPromise)return appOpenPreloadPromise;
-  const ads=adsPlugin();if(!ads||typeof ads.preloadAppOpen!=='function')return Promise.resolve(false);
-  appOpenPreloading=true;
+  const ads=adsPlugin();
+  if(!ads||typeof ads.preloadAppOpen!=='function'){appOpenState='failed';appOpenError='unsupported';return Promise.resolve(false)}
+  appOpenPreloading=true;appOpenState='loading';appOpenError='';
   appOpenPreloadPromise=adsInit().then(async()=>{
    refreshConsent();
-   try{appOpenReady=consentOk?await ads.preloadAppOpen():false}catch{appOpenReady=false}
+   let result={ok:false,reason:'no-consent'};
+   if(consentOk){
+    appOpenConsentRetries=0;
+    try{const r=await ads.preloadAppOpen();result=r===true?{ok:true,reason:''}:(r&&typeof r==='object'?r:{ok:false,reason:'load-failed'})}
+    catch{result={ok:false,reason:'exception'}}
+   }
+   appOpenReady=result.ok===true;
+   appOpenState=appOpenReady?'ready':'failed';
+   appOpenError=appOpenReady?'':(result.reason||'load-failed');
    appOpenPreloading=false;
+   // Consent can land after the first init attempt (slow UMP
+   // fetch, form completed late). Force a fresh init and retry
+   // the preload a few times so the load reliably starts once
+   // consent is confirmed, instead of giving up for the session.
+   if(!consentOk&&appOpenConsentRetries<3){
+    appOpenConsentRetries++;adsReady=null;
+    clearTimeout(appOpenRetryTimer);
+    appOpenRetryTimer=setTimeout(()=>preloadAppOpen(),1500);
+   }
    return appOpenReady;
-  }).catch(()=>{appOpenPreloading=false;appOpenReady=false;return false});
+  }).catch(()=>{appOpenPreloading=false;appOpenReady=false;appOpenState='failed';appOpenError='exception';return false});
   return appOpenPreloadPromise;
+ }
+ // Initial launch: wait for the preload (and the entitlement
+ // fetch that gates ads) inside the 8s window, then show once if
+ // the ad is ready and the user still has not interacted. The
+ // main screen renders immediately; this only decides the ad.
+ async function scheduleLaunchAd(){
+  if(launchAdAttempted)return;launchAdAttempted=true;
+  launchStartedAt=Date.now();launchWindowOpen=true;
+  const deadline=launchStartedAt+LAUNCH_AD_WINDOW_MS;
+  try{
+   await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
+   while(Date.now()<deadline&&!userInteracted&&!document.hidden){
+    if(entitlementState!=='free')return;
+    if(appOpenReady){await maybeInterstitial('launch');return}
+    if(appOpenPreloading){await Promise.race([appOpenPreloadPromise,sleep(500)]);continue}
+    // A settled failure retries after a short pause, never in a
+    // tight loop against the ad network.
+    if(appOpenState==='failed')await sleep(Math.min(1000,Math.max(0,deadline-Date.now())));
+    if(Date.now()>=deadline||userInteracted||document.hidden)break;
+    const ok=await Promise.race([preloadAppOpen(),sleep(Math.max(0,deadline-Date.now()))]);
+    if(ok)continue;
+    if(Date.now()>=deadline)break;
+    await sleep(Math.min(1000,Math.max(0,deadline-Date.now())));
+   }
+  }finally{launchWindowOpen=false}
+ }
+ // Background return (hidden 10s+): give an in-flight preload a
+ // short wait to finish before judging readiness, instead of
+ // requiring it to already be ready at the return instant.
+ async function scheduleBackgroundAppOpen(returnedAt){
+  const deadline=Date.now()+3000;
+  while(Date.now()<deadline&&!document.hidden&&lastUserInteractionAt<=returnedAt){
+   if(appOpenReady){await maybeInterstitial('launch',{background:true,returnedAt});return}
+   if(appOpenPreloading){await Promise.race([appOpenPreloadPromise,sleep(500)]);continue}
+   const ok=await Promise.race([preloadAppOpen(),sleep(Math.max(0,deadline-Date.now()))]);
+   if(!ok)return;
+  }
  }
  // A natural break in the user's flow: navigation, returning home,
  // closing a dialog, or coming back from a share. The 1-minute video
@@ -1219,7 +1301,7 @@
   };
   return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
@@ -1265,7 +1347,7 @@
   syncDeliveredNotifications().then(()=>{
    tick();refreshEntitlement();scheduleAchievements();if(Date.now()-lastRefresh>2000)refresh();
    if(shareReturnPending&&Date.now()-shareReturnAt>3000){shareReturnPending=false;setTimeout(()=>naturalBreak('share'),400)}
-   else if(hiddenAt&&Date.now()-hiddenAt>10000&&appOpenReady)setTimeout(()=>maybeInterstitial('launch'),400);
+   else if(hiddenAt&&Date.now()-hiddenAt>10000){const returnedAt=Date.now();setTimeout(()=>scheduleBackgroundAppOpen(returnedAt),400)}
   });
  });
  window.addEventListener('online',()=>{refresh();refreshEntitlement()});
@@ -1278,8 +1360,9 @@
    }});
  }
  async function boot(){
-  // Start the App Open preload immediately so it can be ready before
-  // the main screen becomes interactive.
+  // Start the App Open preload immediately; the launch window
+  // (8s, no user interaction) decides whether it may show.
+  launchStartedAt=Date.now();
   preloadAppOpen();
   let prefValid=null;
   try{const pref=await cap().Preferences?.get({key:K});if(pref?.value){try{prefValid=Records.validated(JSON.parse(pref.value),Date.now(),langs)}catch{}}}catch{}
@@ -1295,18 +1378,16 @@
    showSetup();refreshEntitlement();
   }else{
    try{save()}catch{notify(t('backup'))}
-   // Await the preload's actual completion (and the entitlement
-   // fetch that gates ads) before judging readiness, then show the
-   // App Open ad before the main screen becomes interactive. If
-   // either is not ready in time, this launch shows no ad.
-   if(wasSetupDone){
-    await Promise.race([Promise.all([preloadAppOpen(),refreshEntitlement()]),new Promise(r=>setTimeout(r,2500))]);
-    if(appOpenReady)await Promise.race([maybeInterstitial('launch'),new Promise(r=>setTimeout(r,20000))]);
-   }
+   // Render first so the user is never stuck on a blank screen
+   // waiting for an ad load. scheduleLaunchAd then shows the App
+   // Open ad once if the load finishes inside the launch window
+   // (8s from boot) and the user has not interacted yet; a load
+   // slower than that, or any interaction, means no launch ad.
    initialLaunchDone=true;
    render();refresh();
    bootInteractive=true;
    refreshEntitlement();loadAffiliate();
+   if(wasSetupDone)scheduleLaunchAd();
    await syncDeliveredNotifications();
    scheduleAchievements();
   }

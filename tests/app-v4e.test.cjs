@@ -239,7 +239,7 @@ test('reset: unconfirmable deletion does not proceed to setup',async()=>{
  assert.ok(a.local.getItem('hitoiki.records.2'),'data is written back after the aborted reset');
 });
 
-test('app open: shown after preload completes and before the main screen renders',async()=>{
+test('app open: main screen renders while preload is pending, ad shows when the load lands inside the launch window',async()=>{
  let releasePreload;
  const gate=new Promise(r=>{releasePreload=r});
  const events=[];
@@ -256,11 +256,11 @@ test('app open: shown after preload completes and before the main screen renders
   }
  }};
  const a=await browser({capacitor,seed:local=>local.setItem('hitoiki.setupDone','1')});
- assert.equal(a.app.ctx,undefined,'main screen is not interactive while the preload is pending');
+ assert.ok(a.app.ctx,'main screen renders immediately, without waiting for the ad load');
+ assert.equal(events.length,0,'no ad while the preload is still pending');
  releasePreload();
  await a.sync();
- assert.equal(events[0],'ad','app open shows before first render');
- assert.ok(a.app.ctx,'main screen renders after the ad');
+ assert.equal(events[0],'ad','app open shows once the load completes inside the launch window');
 });
 
 test('app open: skipped for this launch when the preload is not ready',async()=>{

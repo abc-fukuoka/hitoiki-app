@@ -38,6 +38,7 @@ async function browser(firstRun=false,opts={}){
   local.setItem('hitoiki.records.2',vm.runInContext(`JSON.stringify(Records.fresh(${at},'ja'))`,runtime));
  }
  if(opts.entitlement)local.setItem('hitoiki.entitlement',JSON.stringify(opts.entitlement));
+ if(opts.seed)opts.seed(local);
  load('app.js');await sync();
  return {app,node,local,sync};
 }
@@ -150,11 +151,11 @@ test('ad policy: banner from day 1, launch is App Open only, 3-minute interval g
   showPrivacyOptions:async()=>{},
   privacyOptionsRequired:async()=>false
  }}};
- const day1=await browser(false,{capacitor,daysAgo:0});
+ const day1=await browser(false,{capacitor,daysAgo:0,seed:local=>local.setItem('hitoiki.setupDone','1')});
  assert.equal(day1.app.ctx._ad.eligible('banner'),true,'banner eligible on day 1');
  assert.equal(day1.app.ctx._ad.eligible('launch'),true,'launch ad eligible on day 1');
  assert.equal(day1.node('.adBanner').hidden,false,'banner area visible');
- await day1.app.ctx._ad.maybe('launch');
+ for(let i=0;i<10&&appOpenShown===0;i++)await day1.sync();
  assert.equal(appOpenShown,1,'App Open ad shown on open');
  assert.equal(shown,0,'no interstitial substituted at launch');
  await day1.app.ctx._ad.maybe('launch');
