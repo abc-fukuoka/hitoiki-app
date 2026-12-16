@@ -1,6 +1,13 @@
 name: Android Release
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-release.yml"
+      - "native/**"
+      - "public/**"
+      - "scripts/**"
 jobs:
   build:
     runs-on: ubuntu-latest
