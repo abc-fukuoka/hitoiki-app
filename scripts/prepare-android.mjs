@@ -156,9 +156,18 @@ try {
   for (const [dir, size, fgSize] of densities) {
     const out = join(resDir, dir);
     mkdirSync(out, { recursive: true });
-    execSync(`sips -z ${size} ${size} "${iconSrc}" --out "${join(out, 'ic_launcher.png')}"`, { stdio: 'pipe' });
-    execSync(`sips -z ${size} ${size} "${iconSrc}" --out "${join(out, 'ic_launcher_round.png')}"`, { stdio: 'pipe' });
-    execSync(`sips -z ${fgSize} ${fgSize} "${iconSrc}" --out "${join(out, 'ic_launcher_foreground.png')}"`, { stdio: 'pipe' });
+    const resize = (px, name) => {
+      try {
+        execSync(`sips -z ${px} ${px} "${iconSrc}" --out "${join(out, name)}"`, { stdio: 'pipe' });
+      } catch {
+        // Linux CI has no sips: fall back to Python PIL so the
+        // launcher icon never silently stays the Capacitor default.
+        execSync(`python3 -c "from PIL import Image; Image.open('${iconSrc}').convert('RGBA').resize((${px},${px}), Image.LANCZOS).save('${join(out, name)}')"`, { stdio: 'pipe' });
+      }
+    };
+    resize(size, 'ic_launcher.png');
+    resize(size, 'ic_launcher_round.png');
+    resize(fgSize, 'ic_launcher_foreground.png');
   }
   const bgPath = join(resDir, 'values/ic_launcher_background.xml');
   if (existsSync(bgPath)) {
