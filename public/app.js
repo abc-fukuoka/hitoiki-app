@@ -439,7 +439,7 @@ function hasFreshAppOpen(){if(appOpenReady&&(Date.now()<appOpenLoadedAt||Date.no
 // Last show failure, kept separately: a failed show is followed by
 // a fresh preload, which would otherwise overwrite the reason
 // before anyone can read it on the debug line.
-let appOpenShowError='',appOpenShowErrorMessage='',appOpenLastLoadError='',appOpenLastLoadErrorMessage='',appOpenPresentationId=null,appOpenLastShownAt=0;
+let appOpenShowError='',appOpenShowErrorMessage='',appOpenLastLoadError='',appOpenLastLoadErrorMessage='',appOpenPresentationId=null,appOpenLastShownAt=0,appOpenBlock='';
 // Launch-ad window: the App Open ad may be shown after boot for
 // up to 8 seconds, but only while the user has not interacted
 // yet. A load that finishes after the old 2.5s boot wait (the
@@ -690,7 +690,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   if(needsSetup||dataBusy()||entitlementState!=='free'||paid()||purchaseBusy||document.hidden||document.querySelector('dialog[open]')||adShowing||appOpenPresentationId||!adsPlugin())return false;
   if(!adEligible(kind))return false;
   const a=read(A,{}),now=Date.now();
-  if(now-(a.last||0)<60000*ADCFG.minIntervalMinutes||(new Date(now).toLocaleDateString('en-CA')===a.day?a.n:0)>=ADCFG.dailyCap)return false;
+  if(now-(a.last||0)<60000*ADCFG.minIntervalMinutes||(new Date(now).toLocaleDateString('en-CA')===a.day?a.n:0)>=ADCFG.dailyCap){if(kind==='launch')appOpenBlock='cooldown';return false}
   adShowing=true;
   try{
    await adsInit();refreshConsent();
@@ -706,9 +706,10 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     // background return may show only if the user has not
     // interacted since coming back. Once the user is active, a
     // late preload is never popped over the UI.
-    if(!inAppOpenScreen()||!wasSetupDone||(!opts.background&&!launchWindowActive()))return false;
-    if(opts.background&&lastUserInteractionAt>(opts.returnedAt||0))return false;
-    if(!hasFreshAppOpen())return false;
+    if(!inAppOpenScreen()||!wasSetupDone||(!opts.background&&!launchWindowActive())){appOpenBlock=!inAppOpenScreen()?'cover-closed':!wasSetupDone?'setup':'window-closed';return false}
+    if(opts.background&&lastUserInteractionAt>(opts.returnedAt||0)){appOpenBlock='interacted';return false}
+    if(!hasFreshAppOpen()){appOpenBlock='not-ready';return false}
+    appOpenBlock='';
     appOpenReady=false;appOpenLoadedAt=0;appOpenState='idle';appOpenError='';appOpenErrorMessage='';
     if(ads.showAppOpen){try{shown=await ads.showAppOpen(beforeShow,launchCoverDeadline)}catch{shown=false}}
     preloadAppOpen();
@@ -832,11 +833,14 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  }
  // Warm return is also restricted to a short, skippable loading screen.
  async function scheduleBackgroundAppOpen(returnedAt){
-  const deadline=returnedAt+3000;
+  const deadline=returnedAt+5000;
   const cover=launchCover;
   try{
    if(!inAppOpenScreen()||document.hidden||lastUserInteractionAt>returnedAt)return;
-   await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
+   // A cached free entitlement is enough to proceed; waiting for
+   // a slow network refresh would eat the whole return window.
+   if(entitlementState==='free')refreshEntitlement();
+   else await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
    if(entitlementState!=='free'||!inAppOpenScreen())return;
    const ok=await Promise.race([preloadAppOpen(),sleep(Math.max(0,deadline-Date.now())).then(()=>false)]);
    if(ok&&inAppOpenScreen()&&lastUserInteractionAt<=returnedAt)await maybeInterstitial('launch',{background:true,returnedAt});
@@ -1459,7 +1463,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   };
   return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,appOpenErrorMessage,appOpenLastLoadError,appOpenLastLoadErrorMessage,appOpenLastShownAt,appOpenShowError,appOpenShowErrorMessage,appOpenRetryDelayMs,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,appOpenErrorMessage,appOpenLastLoadError,appOpenLastLoadErrorMessage,appOpenLastShownAt,appOpenShowError,appOpenShowErrorMessage,appOpenBlock,appOpenRetryDelayMs,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
@@ -1507,7 +1511,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   }
   const shareReturn=shareReturnPending&&returnedAt-shareReturnAt>3000;
   const warmReturn=!shareReturn&&hiddenAt&&returnedAt-hiddenAt>10000;
-  const warmCover=warmReturn&&launchMayStart()&&!adShowing&&openLaunchCover(returnedAt+3000);
+  const warmCover=warmReturn&&launchMayStart()&&!adShowing&&openLaunchCover(returnedAt+5000);
   // Start the loading screen immediately on return, before any async
   // notification/network work; never introduce it over active content.
   if(warmCover)scheduleBackgroundAppOpen(returnedAt);
