@@ -13,7 +13,7 @@ function element(){
   setAttribute(){},append(...kids){this.children.push(...kids)},replaceChildren(){this.children=[]},
   showModal(){this.open=true},close(){this.open=false},querySelector(){return element()}};
 }
-async function browserWithAdMob(admob){
+async function browserWithAdMob(admob,preset={}){
  const nodes=new Map(),listeners=new Map(),docEvents=new Map(),local=storage();
  const node=k=>{if(!nodes.has(k))nodes.set(k,element());return nodes.get(k)};
  const document={querySelector:k=>k==='dialog[open]'?null:node(k),createElement:element,documentElement:{},body:element(),
@@ -39,6 +39,7 @@ async function browserWithAdMob(admob){
  load('i18n.js');load('records.js');load('store-config.js');
  vm.runInContext(`HitoikiStoreConfig.revenueCatApiKey.android='test-key'`,runtime);
  local.setItem('hitoiki.records.2',vm.runInContext(`JSON.stringify(Records.fresh(${Date.now()},'ja'))`,runtime));
+ for(const [k,v] of Object.entries(preset))local.setItem(k,v);
  load('app.js');await sync();
  return {app,node,local,sync};
 }
@@ -53,9 +54,9 @@ function fakeAdMob(consentImpl){
   async hideBanner(){},
   async prepareInterstitial(){calls.prepareInterstitial++},
   async showInterstitial(){calls.showInterstitial++},
-  async loadAppOpen(){},
+  async loadAppOpen(){calls.loadAppOpen=(calls.loadAppOpen||0)+1},
   async isAppOpenLoaded(){return {value:true}},
-  async showAppOpen(){},
+  async showAppOpen(){calls.showAppOpen=(calls.showAppOpen||0)+1},
   async showPrivacyOptionsForm(){},
  };
  return {admob,calls};
@@ -103,4 +104,26 @@ test('persistent consent info failure keeps ads blocked but the app boots',async
  const a=await browserWithAdMob(admob);
  assert.equal(a.app.page,'home');
  assert.equal(calls.showBanner,0,'no banner when consent cannot be confirmed');
+});
+
+test('consent form crash guard skips the form after a crashed attempt',async()=>{
+ const {admob,calls}=fakeAdMob(()=>({status:'REQUIRED',isConsentFormAvailable:true,canRequestAds:false}));
+ const a=await browserWithAdMob(admob,{'hitoiki.consentFormPending':String(Date.now())});
+ assert.equal(a.app.page,'home','app still opens');
+ assert.equal(calls.showConsentForm,0,'form not shown again while the guard is active');
+ assert.equal(calls.showBanner,0,'ads stay blocked without consent');
+});
+
+test('app open crash guard skips the launch ad after a crashed attempt',async()=>{
+ const {admob,calls}=fakeAdMob(()=>({status:'NOT_REQUIRED',isConsentFormAvailable:false,canRequestAds:true}));
+ const a=await browserWithAdMob(admob,{'hitoiki.setupDone':'1','hitoiki.appOpenPending':String(Date.now())});
+ assert.equal(a.app.page,'home','app still opens');
+ assert.equal(calls.showAppOpen||0,0,'launch ad skipped while the guard is active');
+ assert.equal(calls.showBanner,1,'banner still works');
+});
+
+test('launch ad shows for a returning user without a crash guard',async()=>{
+ const {admob,calls}=fakeAdMob(()=>({status:'NOT_REQUIRED',isConsentFormAvailable:false,canRequestAds:true}));
+ await browserWithAdMob(admob,{'hitoiki.setupDone':'1'});
+ assert.equal(calls.showAppOpen||0,1,'launch ad shown once');
 });

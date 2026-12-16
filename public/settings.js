@@ -709,6 +709,13 @@
       const privacyRow=menuRow('adPrivacy',async()=>{try{await ctx.showAdPrivacyOptions()}catch{}},'🛡');
       privacyRow.hidden=true;other.append(privacyRow);
       ctx.adPrivacyRequired?.().then(req=>{privacyRow.hidden=!req}).catch(()=>{});
+      // Small ad-state line for support: consent gate and crash
+      // guards, so a screenshot shows why ads are or are not up.
+      const dbg=document.createElement('div');
+      dbg.style.cssText='font-size:11px;opacity:.55;padding:6px 14px 10px';
+      const paint=()=>{const d=ctx.adDebug?.()||{};dbg.textContent=`Ads: consent=${d.consentOk?'ok':'blocked'} formGuard=${d.formGuard?'on':'off'} appOpen=${d.appOpenReady?'ready':'none'} appOpenGuard=${d.appOpenGuard?'on':'off'}`};
+      paint();other.append(dbg);
+      setTimeout(paint,1500);
     }
   }
   globalThis.Settings = {render,onboard};

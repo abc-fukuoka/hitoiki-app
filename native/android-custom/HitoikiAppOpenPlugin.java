@@ -72,24 +72,30 @@ public class HitoikiAppOpenPlugin extends Plugin {
             return;
         }
         appOpenAd = null;
-        AppOpenAd.load(
-                getContext(),
-                adId,
-                new AdRequest.Builder().build(),
-                new AppOpenAd.AppOpenAdLoadCallback() {
-                    @Override
-                    public void onAdLoaded(AppOpenAd ad) {
-                        appOpenAd = ad;
-                        loadTimeMs = System.currentTimeMillis();
-                        reportLoad(true, requestId);
-                    }
+        try {
+            AppOpenAd.load(
+                    getContext(),
+                    adId,
+                    new AdRequest.Builder().build(),
+                    new AppOpenAd.AppOpenAdLoadCallback() {
+                        @Override
+                        public void onAdLoaded(AppOpenAd ad) {
+                            appOpenAd = ad;
+                            loadTimeMs = System.currentTimeMillis();
+                            reportLoad(true, requestId);
+                        }
 
-                    @Override
-                    public void onAdFailedToLoad(LoadAdError loadAdError) {
-                        appOpenAd = null;
-                        reportLoad(false, requestId);
-                    }
-                });
+                        @Override
+                        public void onAdFailedToLoad(LoadAdError loadAdError) {
+                            appOpenAd = null;
+                            reportLoad(false, requestId);
+                        }
+                    });
+        } catch (Exception e) {
+            // A load failure must never take the app down with it.
+            appOpenAd = null;
+            reportLoad(false, requestId);
+        }
         call.resolve();
     }
 
@@ -124,12 +130,25 @@ public class HitoikiAppOpenPlugin extends Plugin {
             }
         });
         Activity activity = getActivity();
-        if (activity == null) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             reportShown(false, requestId);
             call.resolve();
             return;
         }
-        activity.runOnUiThread(() -> ad.show(activity));
+        activity.runOnUiThread(() -> {
+            try {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    reportShown(false, requestId);
+                    return;
+                }
+                ad.show(activity);
+            } catch (Exception e) {
+                // Showing must never crash the host app.
+                isShowingAd = false;
+                appOpenAd = null;
+                reportShown(false, requestId);
+            }
+        });
         call.resolve();
     }
 

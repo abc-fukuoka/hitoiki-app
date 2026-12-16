@@ -462,11 +462,27 @@
   if(typeof info?.canRequestAds==='boolean')return info.canRequestAds;
   return info?.status==='OBTAINED'||info?.status==='NOT_REQUIRED';
  }
+ // Crash guards: a marker is stored right before a native step
+ // that could kill the process (UMP consent form, App Open show)
+ // and cleared when the step returns. If the process died during
+ // the step, the marker survives and the step is skipped for 24h,
+ // so the app always opens and only that ad step stays off.
+ const FORM_MARK='hitoiki.consentFormPending',APPOPEN_MARK='hitoiki.appOpenPending';
+ function crashGuardActive(key){try{const t=+localStorage.getItem(key)||0;return !!t&&Date.now()-t<86400000}catch{return false}}
+ function formCrashGuardActive(){return crashGuardActive(FORM_MARK)}
+ function appOpenCrashGuardActive(){return crashGuardActive(APPOPEN_MARK)}
+ function setCrashMark(key){try{localStorage.setItem(key,String(Date.now()))}catch{}}
+ function clearCrashMark(key){try{localStorage.removeItem(key)}catch{}}
  async function fetchConsentOk(admob){
   for(let attempt=0;attempt<2;attempt++){
    try{
     let info=await admob.requestConsentInfo();
-    if(info?.isConsentFormAvailable&&info.status==='REQUIRED'){await admob.showConsentForm();info=await admob.requestConsentInfo()}
+    if(info?.isConsentFormAvailable&&info.status==='REQUIRED'){
+     if(formCrashGuardActive())return false;
+     setCrashMark(FORM_MARK);
+     try{await admob.showConsentForm()}finally{clearCrashMark(FORM_MARK)}
+     info=await admob.requestConsentInfo();
+    }
     if(info?.status==='UNKNOWN'&&attempt===0){await new Promise(r=>setTimeout(r,300));continue}
     return consentOkFromInfo(info);
    }catch{
@@ -505,15 +521,21 @@
     },
     async showAppOpen(beforeShow){
      if(!consentOk||!ids.appOpen)return false;
+     if(appOpenCrashGuardActive())return false;
      const native=cap().HitoikiAppOpen;
      if(native&&typeof native.showAppOpenWithRequest==='function'){
       installAppOpenDispatchers();
       if(beforeShow&&!beforeShow())return false;
-      return appOpenNativeCall(rid=>native.showAppOpenWithRequest({requestId:rid}),appOpenShowCallbacks,'appopen',30000);
+      setCrashMark(APPOPEN_MARK);
+      try{return await appOpenNativeCall(rid=>native.showAppOpenWithRequest({requestId:rid}),appOpenShowCallbacks,'appopen',30000)}
+      finally{clearCrashMark(APPOPEN_MARK)}
      }
      if(typeof admob.showAppOpen!=='function')return false;
      if(typeof admob.isAppOpenLoaded==='function'){const loaded=await admob.isAppOpenLoaded();if(loaded?.value!==true)return false}
-     if(beforeShow&&!beforeShow())return false;await admob.showAppOpen();return true;
+     if(beforeShow&&!beforeShow())return false;
+     setCrashMark(APPOPEN_MARK);
+     try{await admob.showAppOpen();return true}
+     finally{clearCrashMark(APPOPEN_MARK)}
     },
     async showPrivacyOptions(){await admob.showPrivacyOptionsForm()},
     async privacyOptionsRequired(){try{const info=await admob.requestConsentInfo();return info?.privacyOptionsRequirementStatus==='REQUIRED'}catch{return false}}
@@ -1197,7 +1219,7 @@
   };
   return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
