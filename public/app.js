@@ -451,6 +451,31 @@
    catch{callbacks.delete(rid);clearTimeout(timer);resolve(false)}
   });
  }
+ // UMP consent gate. Ads may be requested only when the consent
+ // state allows it (canRequestAds, or OBTAINED / NOT_REQUIRED when
+ // the plugin does not report canRequestAds). A transient consent
+ // info failure (network, UNKNOWN status) is retried once before
+ // giving up for this attempt; adsInit resets on failure so a
+ // later render retries again. A REQUIRED state that remains
+ // after the form keeps ads blocked.
+ function consentOkFromInfo(info){
+  if(typeof info?.canRequestAds==='boolean')return info.canRequestAds;
+  return info?.status==='OBTAINED'||info?.status==='NOT_REQUIRED';
+ }
+ async function fetchConsentOk(admob){
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    let info=await admob.requestConsentInfo();
+    if(info?.isConsentFormAvailable&&info.status==='REQUIRED'){await admob.showConsentForm();info=await admob.requestConsentInfo()}
+    if(info?.status==='UNKNOWN'&&attempt===0){await new Promise(r=>setTimeout(r,300));continue}
+    return consentOkFromInfo(info);
+   }catch{
+    if(attempt===0){await new Promise(r=>setTimeout(r,300));continue}
+    return false;
+   }
+  }
+  return false;
+ }
  function adsPlugin(){
   const admob=cap().AdMob;
   if(admob){
@@ -459,9 +484,7 @@
    return{
     async init(){
      await admob.initialize({initializeForTesting:!storeCfg().admobProduction});
-     let info=await admob.requestConsentInfo();
-     if(info?.isConsentFormAvailable&&info.status==='REQUIRED'){await admob.showConsentForm();info=await admob.requestConsentInfo()}
-     consentOk=typeof info?.canRequestAds==='boolean'?info.canRequestAds:info?.status==='OBTAINED'||info?.status==='NOT_REQUIRED';
+     consentOk=await fetchConsentOk(admob);
     },
     async showBanner(){if(!consentOk)return;await admob.showBanner({adId:ids.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:safeAreaBottom()})},
     async hideBanner(){try{await admob.removeBanner()}catch{try{await admob.hideBanner()}catch{}}},
