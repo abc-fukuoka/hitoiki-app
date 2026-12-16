@@ -1,0 +1,62 @@
+name: Android Release
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ADMOB_PRODUCTION: "1"
+      STORE_CONFIG_PLATFORM: "android"
+      PACKAGE_NAME: "jp.abc.hitoiki"
+      ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID }}
+      ADMOB_ANDROID_BANNER: ${{ secrets.ADMOB_ANDROID_BANNER }}
+      ADMOB_ANDROID_INTERSTITIAL: ${{ secrets.ADMOB_ANDROID_INTERSTITIAL }}
+      ADMOB_ANDROID_INTERSTITIAL_VIDEO: ${{ secrets.ADMOB_ANDROID_INTERSTITIAL_VIDEO }}
+      ADMOB_ANDROID_APPOPEN: ${{ secrets.ADMOB_ANDROID_APPOPEN }}
+      RC_API_KEY_ANDROID: ${{ secrets.RC_API_KEY_ANDROID }}
+      CM_KEY_ALIAS: ${{ secrets.CM_KEY_ALIAS }}
+      CM_KEYSTORE_PASSWORD: ${{ secrets.CM_KEYSTORE_PASSWORD }}
+      CM_BUILD_ID: ${{ github.run_id }}
+      CM_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install dependencies
+        run: |
+          cd native
+          npm ci
+      - name: Write store config
+        run: |
+          ADMOB_PRODUCTION=1 node scripts/write-store-config.mjs
+          if [ -n "$ADMOB_ANDROID_APP_ID" ]; then
+            perl -pi -e "s|ca-app-pub-3940256099942544~3347511713|$ADMOB_ANDROID_APP_ID|" native/android/app/src/main/AndroidManifest.xml
+          fi
+      - name: Verify production store config
+        run: ADMOB_PRODUCTION=1 node scripts/verify-store-config.mjs
+      - name: Build web bundle
+        run: bash scripts/build-bundle.sh
+      - name: Prepare Android project
+        run: |
+          set -e
+          ADMOB_PRODUCTION=1 node scripts/prepare-android.mjs
+          cd native && npx cap sync android
+      - name: Decode upload keystore
+        run: |
+          echo "${{ secrets.CM_KEYSTORE_B64 }}" | base64 --decode > /tmp/upload.keystore
+          echo "CM_KEYSTORE_PATH=/tmp/upload.keystore" >> $GITHUB_ENV
+      - name: Build signed AAB and APK
+        run: |
+          cd native/android
+          ./gradlew bundleRelease assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hitoiki-release
+          path: |
+            native/android/app/build/outputs/bundle/release/*.aab
+            native/android/app/build/outputs/apk/release/*.apk
