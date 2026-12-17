@@ -105,7 +105,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .bottomNav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:clamp(38px,6.6dvh,58px);padding:3px 1px;color:#5e685f;font-size:clamp(11px,1.65dvh,14px);line-height:1.1;overflow-wrap:anywhere}
 .bottomNav button[aria-current=page],.bottomNav button.active {color:#2f6f3e;font-weight:780}
 .navIcon {display:grid;place-items:center;font-size:22px;line-height:1}
-.adBanner {margin:0 var(--gutter) 4px;display:grid;place-items:center;min-height:50px;padding:2px 6px;border-radius:10px;background:#e9e7e0;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
+.adBanner {margin:0 var(--gutter) 4px;display:grid;place-items:center;min-height:50px;padding:2px 6px;border-radius:10px;background:transparent;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
 .balance,.goalCard {padding:clamp(9px,2.1dvh,20px) clamp(12px,3.5vw,22px);min-width:0}
 .balance {position:relative;isolation:isolate;text-align:center}
 .balance::before,.balance::after {height:60%;max-width:12%;z-index:-1}

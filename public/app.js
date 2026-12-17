@@ -428,7 +428,7 @@
   }finally{purchaseBusy=false;updateBanner()}
  }
  const ADCFG={bannerDay:1,launchDay:1,returnDay:1,minIntervalMinutes:3,dailyCap:999};
- let adsReady=null,shareReturnPending=false,shareReturnAt=0,consentOk=false,adShowing=false,bannerShown=false,visibleSeconds=0,videoShown=false,videoAttempting=false,videoAttempts=0;
+ let adsReady=null,shareReturnPending=false,shareReturnAt=0,consentOk=false,adShowing=false,bannerShown=false,lastBannerMargin=0,visibleSeconds=0,videoShown=false,videoAttempting=false,videoAttempts=0;
  // The 1-minute video becomes eligible after 60 visible seconds but is
  // only shown at a natural break (navigation, returning home, closing a
  // dialog, finishing a share). App Open ads are preloaded and shown
@@ -477,7 +477,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  // The bottom navigation sits flush at the screen bottom and the
  // banner goes above it, so the native banner's bottom margin is
  // the navigation bar's measured height (safe-area included).
- function bannerBottomMargin(){try{const nav=document.querySelector('.bottomNav');const h=nav?nav.offsetHeight:0;return h>0?h:64+safeAreaBottom()}catch{return 64}}
+ function bannerBottomMargin(){try{const nav=document.querySelector('.bottomNav');const h=nav?nav.offsetHeight:0;if(h>=40)return h;return Math.round(Math.min(58,Math.max(38,innerHeight*0.066)))+6+safeAreaBottom()}catch{return 64}}
  // App Open load/show results from the native side are dispatched
  // by request ID (window.__hitoikiAppOpenLoad(loaded, requestId,
  // code, message) / window.__hitoikiAppOpen(shown, requestId,
@@ -868,8 +868,13 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   el.hidden=!adEligible('banner');el.textContent='';el.setAttribute('aria-hidden','true');
   const ads=adsPlugin();if(!ads)return;
   if(show){
+   // The native banner's bottom margin depends on the navigation
+   // height, which is only final after the nav buttons render.
+   // If the margin changed since the banner was shown, re-show it
+   // so it never sits on top of the navigation buttons.
+   if(bannerShown&&Math.abs(bannerBottomMargin()-lastBannerMargin)>2){bannerShown=false;ads.hideBanner().catch(()=>{})}
    if(bannerShown)return;
-   adsInit().then(async()=>{refreshConsent();if(adEligible('banner')&&!appOpenWindowActive()&&!appOpenPresentationId&&consentOk&&!bannerShown){bannerShown=true;try{await ads.showBanner();if(!adEligible('banner')||paid()||appOpenWindowActive()||appOpenPresentationId){bannerShown=false;ads.hideBanner().catch(()=>{})}}catch{bannerShown=false}}}).catch(()=>{bannerShown=false});
+   adsInit().then(async()=>{refreshConsent();if(adEligible('banner')&&!appOpenWindowActive()&&!appOpenPresentationId&&consentOk&&!bannerShown){bannerShown=true;lastBannerMargin=bannerBottomMargin();try{await ads.showBanner();if(!adEligible('banner')||paid()||appOpenWindowActive()||appOpenPresentationId){bannerShown=false;ads.hideBanner().catch(()=>{})}}catch{bannerShown=false}}}).catch(()=>{bannerShown=false});
   }else if(bannerShown){bannerShown=false;ads.hideBanner().catch(()=>{})}
  }
  const t=(key,vars)=>HLang.t(s.lang,key,vars);
