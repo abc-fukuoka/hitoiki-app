@@ -1192,9 +1192,17 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    next.rates.push({...rate,at:now});
    if(next.goal)next.goal={...next.goal,amount:patch.goalAmount,currency:patch.currency};
   }else if(patch.rate){
-   const firstEntry=hasOwn(patch,'start')&&next.start<s.first&&s.rates.length===1&&s.start===s.first&&!s.smokes.length;
-   if(firstEntry)next.rates=[{...patch.rate,at:next.start,currency:next.currency,fxFromPrev:1}];
-   else next.rates.push({...patch.rate,at:now,currency:next.currency,fxFromPrev:1})
+   // The record-settings dialog edits the smoking assumptions
+   // themselves, so a correction replaces the current rate's
+   // values in place and savings for the whole segment (from the
+   // quit start for the initial rate) are recalculated. Appending
+   // a new rate at "now" would leave a mistaken initial setting
+   // in force for the entire past, which is what users correcting
+   // a migration entry hit. Currency changes keep the append
+   // behavior above so converted segments stay separate.
+   const lastIndex=next.rates.length-1;
+   next.rates[lastIndex]={...next.rates[lastIndex],...patch.rate,currency:next.currency,fxFromPrev:next.rates[lastIndex].fxFromPrev??1};
+   if(next.rates.length===1)next.rates[0].at=next.start;
   }
   if(next.start>now)throw Error(t('startDate'));
   // The history origin only ever moves earlier, so repeated start-date

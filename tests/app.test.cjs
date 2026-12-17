@@ -242,3 +242,15 @@ test('first-run setup saves baseline only on completion',async()=>{
  assert.equal(saved.rates[0].price,580);
  assert.equal(a.app.page,'home');
 });
+
+test('correcting the smoking assumptions recalculates past savings',async()=>{
+ const a=await browser(false,{daysAgo:10});
+ const before=a.app.ctx.stats.saved;
+ assert.ok(before>0,'savings accumulate from the start date');
+ await a.app.ctx.changeSettings({rate:{daily:20,price:1200,pack:20,currency:'JPY',fxFromPrev:1}});await a.sync();
+ const after=a.app.ctx.stats.saved;
+ assert.ok(Math.abs(after-before*2)<1,'doubling the pack price doubles past savings, got '+before+' -> '+after);
+ const saved=JSON.parse(a.local.getItem('hitoiki.records.2'));
+ assert.equal(saved.rates.length,1,'correction replaces the rate instead of appending');
+ assert.equal(saved.rates[0].price,1200);
+});
