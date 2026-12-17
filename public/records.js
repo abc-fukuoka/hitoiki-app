@@ -55,7 +55,7 @@ const Records=(()=>{
     for(let i=0;i<s.rates.length;i++){const r=s.rates[i];sig+=[r.at,r.daily,r.price,r.pack,rateCurrency(s,r),rateFx(r)].join(',')+';'}
     return sig
   }
-  function fresh(now,lang){return {schema:2,start:now,first:now,historyFirst:now,updatedAt:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal'}}
+  function fresh(now,lang){return {schema:2,start:now,first:now,historyFirst:now,updatedAt:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal',bestOverride:null}}
   function threshold(at,index){
     if(index<weeks.length)return at+weeks[index]*DAY;
     const key=milestones[index],months=key==='1y'?12:parseInt(key,10);
@@ -141,7 +141,7 @@ const Records=(()=>{
     const value = a.expectedCost + quantity * rate.price / rate.pack * factors[activeRate] - a.cost;
     const seconds = Math.floor(Math.max(0, now - a.last) / 1000);
     const streakSeconds = Math.floor(Math.max(0, now - a.streakStart) / 1000);
-    const priorBest = Math.floor(a.best / 1000);
+    const priorBest = Number.isFinite(s.bestOverride)&&s.bestOverride>=0?Math.floor(s.bestOverride):Math.floor(a.best / 1000);
     // savedRaw keeps the unclamped (possibly negative) savings for goal
     // forecasts; saved is the display value clamped at zero.
     const savedRaw = Math.floor(value * 100 + 0.00001) / 100;
@@ -367,6 +367,7 @@ const Records=(()=>{
       base.pinnedScene=base.bgMode==='scene'&&typeof base.pinned==='string'&&base.pinned!=='custom'?base.pinned:null;
     }
     if(typeof base.pinnedPhoto!=='string'||!/^data:image\/(?:jpeg|webp|png);base64,[a-z0-9+/=]+$/i.test(base.pinnedPhoto)||base.pinnedPhoto.length>=2200000)base.pinnedPhoto='';
+    base.bestOverride=Number.isFinite(base.bestOverride)&&base.bestOverride>=0&&base.bestOverride<=3155760000?Math.floor(base.bestOverride):null;
     if(!isObj(base.earned))base.earned={};
     if(!isObj(base.seen))base.seen={};
     if(!Array.isArray(base.history))base.history=[];

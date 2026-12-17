@@ -1259,7 +1259,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  async function changeSettings(patch){
   if(dataBusy())throw Error('busy');
   const oldLang=s.lang,now=Date.now(),next=cloneData(s);
-  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font'])if(hasOwn(patch,k))next[k]=patch[k];
+  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font','bestOverride'])if(hasOwn(patch,k))next[k]=patch[k];
   const currencyChanged=hasOwn(patch,'currency')&&patch.currency!==s.currency;
   if(currencyChanged){
    // A currency change must arrive with the new pack price (and the new

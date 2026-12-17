@@ -327,6 +327,25 @@
         try{await d.save(patch);}catch(error){d.message.textContent=errorText(error,'recordSettings');}finally{submit.disabled=false;}
       };
     }
+
+    function bestEdit() {
+      const d = dialog('best');
+      const cur = Math.max(0, Math.floor(ctx.stats?.best || 0));
+      d.fields.append(el('p','muted',t('bestEditNote')));
+      const num=(v,max)=>{const i=el('input');i.type='number';i.min='0';i.max=String(max);i.step='1';i.value=String(v);i.required=true;return i};
+      const days=num(Math.floor(cur/86400),36500),hours=num(Math.floor(cur%86400/3600),23),mins=num(Math.floor(cur%3600/60),59);
+      const form=el('form','stack');
+      form.append(field(t('days'),days),field(t('hours'),hours),field(t('minutes'),mins));
+      const submit=el('button','primary',t('save'));submit.type='submit';form.append(submit);
+      d.fields.append(form);
+      form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;
+        const total=days.valueAsNumber*86400+hours.valueAsNumber*3600+mins.valueAsNumber*60;
+        if(!Number.isFinite(total)||total<0)return;
+        submit.disabled=true;
+        try{await d.save({bestOverride:total})}catch(error){d.message.textContent=errorText(error,'best')}finally{submit.disabled=false}
+      };
+      d.act('bestRecalc',async()=>{await d.save({bestOverride:null})},'soft');
+    }
     function alerts() {
       const d = dialog('notifications');const flags = {...s.flags};
       for (const [key,prop] of [['milestoneNotice','milestone'],['bestNotice','best'],['goalNotice','goal']]) {
@@ -736,7 +755,7 @@
       if(ctx.purchaseVerifying?.()){if(ctx.purchaseKind?.()==='restore')observeRestore();else observePurchase(null,'purchaseThanks')}
     }
     const locale=group();locale.append(menuRow('language',language,'🌐',names[languages.indexOf(ctx.lang)]),menuRow('currency',currency,'¤',s.currency));
-    const record=group();record.append(menuRow('recordSettings',records,'◷'),menuRow('notifications',alerts,'♧'),menuRow('background',()=>scenery(false),'▧'));
+    const record=group();record.append(menuRow('recordSettings',records,'◷'),menuRow('best',bestEdit,'♛'),menuRow('notifications',alerts,'♧'),menuRow('background',()=>scenery(false),'▧'));
     const planGroup=group();planGroup.append(menuRow('plan',plan,'♛',planLabel()));
     const other=group();
     recommendedRow=menuRow('recommendedApps',recommendations,'▦',promoSummary(readPromos()));
