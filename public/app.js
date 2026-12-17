@@ -475,6 +475,10 @@ window.addEventListener('pointerdown',noteUserInteraction,{capture:true,passive:
 window.addEventListener('touchstart',noteUserInteraction,{capture:true,passive:true});
 window.addEventListener('keydown',noteUserInteraction,{capture:true});
  function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
+ // The bottom navigation sits flush at the screen bottom and the
+ // banner goes above it, so the native banner's bottom margin is
+ // the navigation bar's measured height (safe-area included).
+ function bannerBottomMargin(){try{const nav=document.querySelector('.bottomNav');const h=nav?nav.offsetHeight:0;return h>0?h:64+safeAreaBottom()}catch{return 64}}
  // App Open load/show results from the native side are dispatched
  // by request ID (window.__hitoikiAppOpenLoad(loaded, requestId,
  // code, message) / window.__hitoikiAppOpen(shown, requestId,
@@ -609,7 +613,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
      await admob.initialize({initializeForTesting:!storeCfg().admobProduction});
      consentOk=await fetchConsentOk(admob);
     },
-    async showBanner(){if(!consentOk)return;await admob.showBanner({adId:ids.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:safeAreaBottom()})},
+    async showBanner(){if(!consentOk)return;await admob.showBanner({adId:ids.banner,adSize:'ADAPTIVE_BANNER',position:'BOTTOM_CENTER',margin:bannerBottomMargin()})},
     async hideBanner(){try{await admob.removeBanner()}catch{try{await admob.hideBanner()}catch{}}},
     async showInterstitial(kind,beforeShow){if(!consentOk)return false;await admob.prepareInterstitial({adId:kind==='video'?(ids.interstitialVideo||ids.interstitial):ids.interstitial});if(beforeShow&&!beforeShow())return false;await admob.showInterstitial();return true},
     // App Open goes through the custom native plugin when present
