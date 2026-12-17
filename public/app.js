@@ -477,7 +477,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  // The bottom navigation sits flush at the screen bottom and the
  // banner goes above it, so the native banner's bottom margin is
  // the navigation bar's measured height (safe-area included).
- function bannerBottomMargin(){try{const nav=document.querySelector('.bottomNav');const h=nav?nav.offsetHeight:0;if(h>=40)return h;return Math.round(Math.min(58,Math.max(38,innerHeight*0.066)))+6+safeAreaBottom()}catch{return 64}}
+ function bannerBottomMargin(){return 0}
  // App Open load/show results from the native side are dispatched
  // by request ID (window.__hitoikiAppOpenLoad(loaded, requestId,
  // code, message) / window.__hitoikiAppOpen(shown, requestId,

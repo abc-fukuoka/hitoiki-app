@@ -73,7 +73,7 @@ test('home, rewards and settings retain one shared navigation footer without per
   assert.equal(a.node('#app').style.gridTemplateRows,undefined);
  }
  const css=fs.readFileSync(path.join(__dirname,'../public/app.css'),'utf8');
- assert.match(css,/grid-template-areas:\s*"head"\s*"content"\s*"banner"\s*"nav"/);
+ assert.match(css,/grid-template-areas:\s*"head"\s*"content"\s*"nav"\s*"banner"/);
  for(const [selector,area] of [['\.appHead','head'],['#main','content'],['\.adBanner','banner'],['\.bottomNav','nav']])
   assert.match(css,new RegExp(selector+' \\{grid-area:'+area+'\\}'));
  assert.match(css,/padding:3px 5px calc\(2px \+ env\(safe-area-inset-bottom,0px\)\)/);
