@@ -182,7 +182,7 @@ try {
   }
   const bgPath = join(resDir, 'values/ic_launcher_background.xml');
   if (existsSync(bgPath)) {
-    writeFileSync(bgPath, readFileSync(bgPath, 'utf8').replace(/#[0-9A-Fa-f]{6}/, '#0B5E34'));
+    writeFileSync(bgPath, readFileSync(bgPath, 'utf8').replace(/#[0-9A-Fa-f]{6}/, '#20A796'));
   }
   console.log('launcher icons regenerated');
 } catch (e) {
