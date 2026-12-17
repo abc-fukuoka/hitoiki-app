@@ -97,7 +97,7 @@
   if(changed&&!needsSetup)render();
   return true;
  }
- function confirmEntitlementState(){const next=paid()?'paid':'free';if(entitlementState!==next){entitlementState=next;try{if(next==='free'){preloadAppOpen()}else{cancelAppOpenLoadRetry();closeLaunchCover()}updateBanner()}catch{}}}
+ function confirmEntitlementState(){const next=paid()?'paid':'free';if(entitlementState!==next){entitlementState=next;try{if(next==='free'){preloadAppOpen()}else{cancelAppOpenLoadRetry();closeAppOpenWindow()}updateBanner()}catch{}}}
  function billing(){
   const rc=cap().Purchases;
   const rcKey=(()=>{const k=storeCfg().revenueCatApiKey;if(typeof k==='string')return k;const platform=globalThis.Capacitor?.getPlatform?.()||'android';return k?.[platform]||''})();
@@ -301,12 +301,13 @@
      try{const tx=verifySupportResult(e,state.productId,state.requestId);await refreshEntitlement();finish({status:'success',transactionId:tx});return}
      catch(error){finish({status:error?.message==='cancelled'?'cancelled':'failed'});return}
     }else{
-     try{if(applyEntitlement(e))confirmEntitlementState()}catch{}
-     if(state.kind==='restore'){finish({status:'success'});return}
-     if(entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
+     let applied=false;
+     try{applied=applyEntitlement(e);if(applied)confirmEntitlementState()}catch{}
+     if(state.kind==='restore'&&applied){finish({status:'success'});return}
+     if(state.kind!=='restore'&&entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
     }
    }
-   if(state.kind!=='support'&&entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
+   if(state.kind!=='support'&&state.kind!=='restore'&&entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
    // A restore settles on a fetch that completed during this
    // confirmation — a fetch from before the restore started cannot
    // prove what the restore synced.
@@ -329,8 +330,11 @@
   };
   const step=async()=>{
    if(purchaseConfirm!==state)return;
+   const before=entitlement;
    await refreshEntitlement();
-   state.refreshed=true;
+   // refreshEntitlement returns the cached object on failure. Only a
+   // successfully applied response can confirm this restore attempt.
+   state.refreshed=entitlement!==before;
    await evaluate(Date.now()>=state.deadline);
   };
   if(state.rawPromise){
@@ -449,27 +453,22 @@ const LAUNCH_AD_WINDOW_MS=8000;
 let launchStartedAt=0,launchWindowOpen=false,launchAdAttempted=false,userInteracted=false,lastUserInteractionAt=0;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function launchWindowActive(){return launchWindowOpen&&!userInteracted&&Date.now()-launchStartedAt<=LAUNCH_AD_WINDOW_MS}
-// Google recommends showing cold-start App Open only from a loading
-// screen. Keep the existing 8s maximum, but give the user an immediate
-// escape and never show an arriving ad over the interactive main UI.
-let launchCover=null,launchCoverTimer=null,launchCoverDeadline=0;
-function closeLaunchCover(){
- if(launchCoverTimer!==null)clearTimeout(launchCoverTimer);launchCoverTimer=null;
- if(launchCover){try{launchCover.remove()}catch{}launchCover=null;try{updateBanner()}catch{}}
+// The ad decision keeps its existing deadline and interaction guard.
+// Home renders immediately; this window does not create a title screen.
+let appOpenWindow=null,appOpenWindowTimer=null,appOpenWindowDeadline=0;
+function closeAppOpenWindow(){
+ if(appOpenWindowTimer!==null)clearTimeout(appOpenWindowTimer);appOpenWindowTimer=null;
+ if(appOpenWindow){appOpenWindow=null;try{updateBanner()}catch{}}
 }
-function openLaunchCover(deadline){
+function openAppOpenWindow(deadline){
  if(Date.now()>=deadline)return false;
- closeLaunchCover();
- const cover=document.createElement('div'),label=document.createElement('strong'),skip=document.createElement('button');
- Object.assign(cover.style,{position:'fixed',inset:'0',zIndex:'2147483647',background:'#f8f4eb',color:'#252525',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:'24px'});
- cover.setAttribute('role','status');label.textContent=t('appName');skip.textContent=t('close');skip.setAttribute('aria-label',t('close'));
- skip.onclick=()=>noteUserInteraction();cover.append(label,skip);document.body.append(cover);
- launchCover=cover;launchCoverDeadline=deadline;
- launchCoverTimer=setTimeout(closeLaunchCover,Math.max(0,deadline-Date.now()));
+ closeAppOpenWindow();
+ appOpenWindow={deadline};appOpenWindowDeadline=deadline;
+ appOpenWindowTimer=setTimeout(closeAppOpenWindow,Math.max(0,deadline-Date.now()));
  updateBanner();return true;
 }
-function noteUserInteraction(){userInteracted=true;lastUserInteractionAt=Date.now();closeLaunchCover()}
-function inAppOpenScreen(){return !!launchCover&&Date.now()<launchCoverDeadline}
+function noteUserInteraction(){userInteracted=true;lastUserInteractionAt=Date.now();closeAppOpenWindow()}
+function appOpenWindowActive(){return !!appOpenWindow&&Date.now()<appOpenWindowDeadline}
 function launchMayStart(){const a=read(A,{});return wasSetupDone&&!!adsPlugin()&&!needsSetup&&!paid()&&!purchaseBusy&&!document.hidden&&!document.querySelector('dialog[open]')&&!dataBusy()&&Date.now()-(a.last||0)>=60000*ADCFG.minIntervalMinutes}
 window.addEventListener('pointerdown',noteUserInteraction,{capture:true,passive:true});
 window.addEventListener('touchstart',noteUserInteraction,{capture:true,passive:true});
@@ -700,7 +699,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    await adsInit();refreshConsent();
    if(!consentOk||needsSetup||entitlementState!=='free'||paid()||purchaseBusy||document.hidden||document.querySelector('dialog[open]'))return false;
    const ads=adsPlugin();if(!ads)return false;
-   const beforeShow=()=>!needsSetup&&!dataBusy()&&consentOk&&entitlementState==='free'&&!paid()&&!purchaseBusy&&!document.hidden&&!document.querySelector('dialog[open]')&&(kind!=='launch'||inAppOpenScreen()&&(opts.background?lastUserInteractionAt<=(opts.returnedAt||0):launchWindowActive()));
+   const beforeShow=()=>!needsSetup&&!dataBusy()&&consentOk&&entitlementState==='free'&&!paid()&&!purchaseBusy&&!document.hidden&&!document.querySelector('dialog[open]')&&(kind!=='launch'||appOpenWindowActive()&&(opts.background?lastUserInteractionAt<=(opts.returnedAt||0):launchWindowActive()));
    let shown=false;
    if(kind==='launch'){
     // Launch uses preloaded App Open ads only; a regular
@@ -710,12 +709,12 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     // background return may show only if the user has not
     // interacted since coming back. Once the user is active, a
     // late preload is never popped over the UI.
-    if(!inAppOpenScreen()||!wasSetupDone||(!opts.background&&!launchWindowActive())){appOpenBlock=!inAppOpenScreen()?'cover-closed':!wasSetupDone?'setup':'window-closed';return false}
+    if(!appOpenWindowActive()||!wasSetupDone||(!opts.background&&!launchWindowActive())){appOpenBlock=!appOpenWindowActive()?'window-closed':!wasSetupDone?'setup':'window-closed';return false}
     if(opts.background&&lastUserInteractionAt>(opts.returnedAt||0)){appOpenBlock='interacted';return false}
     if(!hasFreshAppOpen()){appOpenBlock='not-ready';return false}
     appOpenBlock='';
     appOpenReady=false;appOpenLoadedAt=0;appOpenState='idle';appOpenError='';appOpenErrorMessage='';
-    if(ads.showAppOpen){try{shown=await ads.showAppOpen(beforeShow,launchCoverDeadline)}catch{shown=false}}
+    if(ads.showAppOpen){try{shown=await ads.showAppOpen(beforeShow,appOpenWindowDeadline)}catch{shown=false}}
     preloadAppOpen();
    }else{
     shown=await ads.showInterstitial(kind,beforeShow);
@@ -802,15 +801,15 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  }
  // Initial launch: wait for the preload (and the entitlement
  // fetch that gates ads) inside the 8s window, then show once if
- // the ad is ready and the user still has not interacted. The
- // content is covered until the decision or the deadline.
+ // the ad is ready and the user still has not interacted.
+ // Home remains visible during the decision; interaction closes the window.
  async function scheduleLaunchAd(){
   if(launchAdAttempted)return;launchAdAttempted=true;
   launchWindowOpen=true;
   const deadline=launchStartedAt+LAUNCH_AD_WINDOW_MS;
-  const cover=launchCover;
+  const windowToken=appOpenWindow;
   try{
-   if(!inAppOpenScreen())return;
+   if(!appOpenWindowActive())return;
    // Start the load immediately, in parallel with the entitlement
    // fetch: waiting for the fetch first eats into the short
    // launch window and the ad lands after it closes.
@@ -819,36 +818,36 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    // Keep waiting inside the window: consent or the load itself
    // can land a few seconds in, and a single early attempt would
    // miss an ad that becomes ready before the deadline.
-   while(Date.now()<deadline&&!userInteracted&&!document.hidden&&inAppOpenScreen()){
+   while(Date.now()<deadline&&!userInteracted&&!document.hidden&&appOpenWindowActive()){
     if(entitlementState!=='free')return;
     if(hasFreshAppOpen()){await maybeInterstitial('launch');return}
     if(appOpenPreloading){await Promise.race([appOpenPreloadPromise,sleep(500)]);continue}
     // A crash guard or a broken unit cannot recover inside this
-    // window; close the cover and let the app run normally.
+    // window; finish the ad decision and keep home available.
     if(['appopen-guard','no-unit','invalid-unit','test-unit-in-production','unsupported','native-plugin-unavailable'].includes(appOpenError))return;
     if(appOpenState==='failed')await sleep(Math.min(1000,Math.max(0,deadline-Date.now())));
-    if(Date.now()>=deadline||userInteracted||document.hidden||!inAppOpenScreen())break;
+    if(Date.now()>=deadline||userInteracted||document.hidden||!appOpenWindowActive())break;
     const ok=await Promise.race([preloadAppOpen(),sleep(Math.max(0,deadline-Date.now()))]);
     if(ok)continue;
     if(Date.now()>=deadline)break;
     await sleep(Math.min(1000,Math.max(0,deadline-Date.now())));
    }
-  }finally{launchWindowOpen=false;if(launchCover===cover)closeLaunchCover()}
+  }finally{launchWindowOpen=false;if(appOpenWindow===windowToken)closeAppOpenWindow()}
  }
- // Warm return is also restricted to a short, skippable loading screen.
+ // Warm returns use the same short window and interaction guard, without a cover.
  async function scheduleBackgroundAppOpen(returnedAt){
   const deadline=returnedAt+5000;
-  const cover=launchCover;
+  const windowToken=appOpenWindow;
   try{
-   if(!inAppOpenScreen()||document.hidden||lastUserInteractionAt>returnedAt)return;
+   if(!appOpenWindowActive()||document.hidden||lastUserInteractionAt>returnedAt)return;
    // A cached free entitlement is enough to proceed; waiting for
    // a slow network refresh would eat the whole return window.
    if(entitlementState==='free')refreshEntitlement();
    else await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
-   if(entitlementState!=='free'||!inAppOpenScreen())return;
+   if(entitlementState!=='free'||!appOpenWindowActive())return;
    const ok=await Promise.race([preloadAppOpen(),sleep(Math.max(0,deadline-Date.now())).then(()=>false)]);
-   if(ok&&inAppOpenScreen()&&lastUserInteractionAt<=returnedAt)await maybeInterstitial('launch',{background:true,returnedAt});
-  }finally{if(launchCover===cover)closeLaunchCover()}
+   if(ok&&appOpenWindowActive()&&lastUserInteractionAt<=returnedAt)await maybeInterstitial('launch',{background:true,returnedAt});
+  }finally{if(appOpenWindow===windowToken)closeAppOpenWindow()}
  }
  // A natural break in the user's flow: navigation, returning home,
  // closing a dialog, or coming back from a share. The 1-minute video
@@ -859,16 +858,18 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  }
  function updateBanner(){
   const el=$('.adBanner');if(!el)return;
-  const show=adEligible('banner')&&!inAppOpenScreen()&&!appOpenPresentationId;
+  const show=adEligible('banner')&&!appOpenWindowActive()&&!appOpenPresentationId;
   // Reserve the banner space whenever the banner is eligible, even
-  // while the launch cover hides the native banner: toggling the
+  // while an App Open decision keeps the native banner hidden: toggling the
   // placeholder would shift the whole screen up when the banner
-  // appears after the cover closes.
-  el.hidden=!adEligible('banner');el.textContent=adEligible('banner')?t('banner'):'';
+  // appears after the decision finishes.
+  // This element reserves space for the native banner. Text here remains
+  // visible behind transparent/unfilled parts of the SDK view.
+  el.hidden=!adEligible('banner');el.textContent='';el.setAttribute('aria-hidden','true');
   const ads=adsPlugin();if(!ads)return;
   if(show){
    if(bannerShown)return;
-   adsInit().then(async()=>{refreshConsent();if(adEligible('banner')&&!inAppOpenScreen()&&!appOpenPresentationId&&consentOk&&!bannerShown){bannerShown=true;try{await ads.showBanner();if(!adEligible('banner')||paid()||inAppOpenScreen()||appOpenPresentationId){bannerShown=false;ads.hideBanner().catch(()=>{})}}catch{bannerShown=false}}}).catch(()=>{bannerShown=false});
+   adsInit().then(async()=>{refreshConsent();if(adEligible('banner')&&!appOpenWindowActive()&&!appOpenPresentationId&&consentOk&&!bannerShown){bannerShown=true;try{await ads.showBanner();if(!adEligible('banner')||paid()||appOpenWindowActive()||appOpenPresentationId){bannerShown=false;ads.hideBanner().catch(()=>{})}}catch{bannerShown=false}}}).catch(()=>{bannerShown=false});
   }else if(bannerShown){bannerShown=false;ads.hideBanner().catch(()=>{})}
  }
  const t=(key,vars)=>HLang.t(s.lang,key,vars);
@@ -1181,6 +1182,75 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  let affiliateItems=[];try{affiliateItems=JSON.parse(localStorage.getItem('hitoiki.affiliate')||'[]')}catch{}
  function eligibleAds(){return Array.isArray(affiliateItems)?affiliateItems:[]}
  async function loadAffiliate(){try{const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});if(!r.ok)return;const j=await r.json();const items=Array.isArray(j)?j:(j.items||[]);affiliateItems=items.filter(a=>a&&a.id&&(a.url||a.affiliateURL));localStorage.setItem('hitoiki.affiliate',JSON.stringify(affiliateItems));if(page==='rewards')render()}catch{}}
+ const APPS_PROMO_URL='https://abc-fukuoka.github.io/apps-promo.json';
+ const APPS_PROMO_CACHE='hitoiki.apps-promo';
+ const APPS_PROMO_PACKAGE='jp.abc.hitoiki';
+ const APPS_PROMO_DEFAULT=[{name:'PhotoClean',label:'写真整理アプリ',package:'jp.abc.phototidy',storeUrl:'https://play.google.com/store/apps/details?id=jp.abc.phototidy',iconUrl:'https://abc-fukuoka.github.io/phototidy-icon.png'}];
+ const APPS_PROMO_REFRESH_MS=60000,APPS_PROMO_TIMEOUT_MS=5000,APPS_PROMO_MAX_BYTES=262144;
+ function promoURL(value){
+  if(typeof value!=='string'||value.length>2048)return '';
+  try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url.href:''}catch{return ''}
+ }
+ function normalizeAppsPromos(payload){
+  if(!payload||!Array.isArray(payload.apps)||payload.apps.length>200)throw Error('invalid-apps-promo');
+  const items=[],seen=new Set();
+  for(const row of payload.apps){
+   if(!row||typeof row!=='object'||Array.isArray(row)||row.enabled===false)continue;
+   const name=typeof row.name==='string'?row.name.trim().slice(0,80):'';
+   const storeUrl=promoURL(row.storeUrl),iconUrl=promoURL(row.iconUrl);
+   const packageName=typeof row.package==='string'?row.package.trim().slice(0,160):'';
+   if(!name||!storeUrl)continue;
+   const store=new URL(storeUrl);
+   if(packageName===APPS_PROMO_PACKAGE||store.hostname==='play.google.com'&&store.pathname==='/store/apps/details'&&store.searchParams.get('id')===APPS_PROMO_PACKAGE)continue;
+   const key=packageName||storeUrl;
+   if(seen.has(key))continue;seen.add(key);
+   const label=typeof row.label==='string'?row.label.trim().slice(0,200):'';
+   items.push({name,label,package:packageName,storeUrl,iconUrl});
+  }
+  return items;
+ }
+ function initialAppsPromos(){
+  try{
+   const cached=read(APPS_PROMO_CACHE,null);
+   if(cached?.version===1&&cached.source===APPS_PROMO_URL)return normalizeAppsPromos(cached);
+  }catch{}
+  return normalizeAppsPromos({apps:APPS_PROMO_DEFAULT});
+ }
+ let appsPromoItems=initialAppsPromos(),appsPromoAttemptAt=0,appsPromoPending=null,appsPromoGeneration=0,appsPromoAbort=null;
+ const appsPromos=()=>appsPromoItems.map(row=>({...row}));
+ function refreshAppsPromos(force=false){
+  if(dataBusy()||needsSetup)return Promise.resolve(appsPromos());
+  if(appsPromoPending)return appsPromoPending;
+  const elapsed=Date.now()-appsPromoAttemptAt;
+  if(!force&&appsPromoAttemptAt&&elapsed>=0&&elapsed<APPS_PROMO_REFRESH_MS)return Promise.resolve(appsPromos());
+  appsPromoAttemptAt=Date.now();
+  const generation=appsPromoGeneration;
+  let timer=null,controller=null;
+  try{if(typeof AbortController==='function')controller=new AbortController()}catch{}
+  appsPromoAbort=controller;
+  const request=(async()=>{
+   try{
+    const network=(async()=>{
+     const response=await fetch(APPS_PROMO_URL,{cache:'no-store',...(controller?{signal:controller.signal}:{})});
+     if(!response.ok)throw Error('apps-promo-unavailable');
+     const body=await response.text();
+     if(body.length>APPS_PROMO_MAX_BYTES||new TextEncoder().encode(body).length>APPS_PROMO_MAX_BYTES)throw Error('apps-promo-too-large');
+     return normalizeAppsPromos(JSON.parse(body));
+    })();
+    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(Error('apps-promo-timeout'))},APPS_PROMO_TIMEOUT_MS)});
+    const items=await Promise.race([network,timeout]);
+    if(generation!==appsPromoGeneration||dataBusy())return appsPromos();
+    appsPromoItems=items;
+    // An empty server list is intentional and must remain empty offline.
+    try{localStorage.setItem(APPS_PROMO_CACHE,JSON.stringify({version:1,source:APPS_PROMO_URL,apps:items}))}catch{}
+   }catch{/* Keep the last valid list, or the bundled PhotoClean fallback. */}
+   finally{if(timer!==null)clearTimeout(timer);if(appsPromoAbort===controller)appsPromoAbort=null}
+   return appsPromos();
+  })();
+  appsPromoPending=request;
+  request.finally(()=>{if(appsPromoPending===request)appsPromoPending=null});
+  return request;
+ }
  async function changeSettings(patch){
   if(dataBusy())throw Error('busy');
   const oldLang=s.lang,now=Date.now(),next=cloneData(s);
@@ -1193,7 +1263,9 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    const rate=patch.rate;
    if(!rate||rate.currency!==patch.currency||!(rate.fxFromPrev>0)||!(rate.price>0))throw Error(t('currency'));
    if(s.goal&&!(patch.goalAmount>0))throw Error(t('goalAmount'));
-   next.rates.push({...rate,at:now});
+   // A clock rollback can leave an existing future-dated segment.
+   // Keep the history ordered; conversion still targets the newest currency.
+   next.rates.push({...rate,at:Math.max(now,lastItem(next.rates).at)});
    if(next.goal)next.goal={...next.goal,amount:patch.goalAmount,currency:patch.currency};
   }else if(patch.rate){
    // The record-settings dialog edits the smoking assumptions
@@ -1213,18 +1285,23 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     // the mistaken values in force for the earlier period.
     next.rates=[{...patch.rate,at:next.start,currency:next.currency,fxFromPrev:1}];
    }else{
-    // Mixed currencies: apply the same daily/pack correction to
-    // every segment and scale each price by the same ratio so
-    // the recorded currency conversions stay intact.
-    const ratio=patch.rate.price/next.rates[lastIndex].price;
-    next.rates=next.rates.map((r,i)=>({...r,daily:patch.rate.daily,pack:patch.rate.pack,price:i===lastIndex?patch.rate.price:r.price*ratio}));
+    // Correct every period to the entered current-currency assumption.
+    // Multiplying old prices by one ratio preserves mistakes in earlier
+    // same-currency edits. Instead, work backwards through the recorded
+    // conversion factors so every period has the same equivalent price.
+    let price=patch.rate.price;
+    for(let i=lastIndex;i>=0;i--){
+     const r=next.rates[i];
+     next.rates[i]={...r,daily:patch.rate.daily,pack:patch.rate.pack,price};
+     if(i)price/=r.fxFromPrev||1;
+    }
    }
   }
-  if(next.start>now)throw Error(t('startDate'));
+  if(hasOwn(patch,'start')&&next.start>now)throw Error(t('startDate'));
   // The history origin only ever moves earlier, so repeated start-date
   // changes cannot shrink the all-time best.
   next.historyFirst=Math.min(Number.isFinite(s.historyFirst)?s.historyFirst:s.first,s.first,next.start);
-  Records.validated(next,now,langs);s=next;save();render();if(s.lang!==oldLang)await refresh();scheduleAchievements()
+  s=Records.validated(next,now,langs);save();render();if(s.lang!==oldLang)await refresh();scheduleAchievements()
  }
  function setGoal(goal){if(dataBusy())throw Error('busy');const next={...s,goal:goal?{...goal,currency:s.currency}:goal};Records.validated(next,Date.now(),langs);s=next;save();render();scheduleAchievements()}
  function smoke(){if(dataBusy())return;const n=Date.now();if(n<smokeLock||n-(lastItem(s.smokes)||0)<1500)return;smokeLock=n+1500;
@@ -1413,11 +1490,12 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  async function reset(){
   if(dataBusy())throw Error('busy');
   resetting=true;
+  appsPromoGeneration++;appsPromoAbort?.abort();appsPromoAbort=null;appsPromoPending=null;
   achQueue=[];angelPending=false;
   clearEntitlementRetry();
   try{
    storageGen++;prefSavePending=false;
-   const localTargets=[K,A,cache,'hitoiki-trial-v1','hitoiki-landscape-v1','hitoiki.auto-update','hitoiki.installed-edition','hitoiki.setupDone',PRE,NSCHED];
+   const localTargets=[K,A,cache,'hitoiki.affiliate',APPS_PROMO_CACHE,'hitoiki-trial-v1','hitoiki-landscape-v1','hitoiki.auto-update','hitoiki.installed-edition','hitoiki.setupDone',PRE,NSCHED];
    const pattern=/^(hb-|hitoiki[._-](board|nickname|translation|consent|community))/i;
    // Deletion is judged in three states: 'deleted' (every target
    // reads back absent), 'remaining' (something is still there), and
@@ -1476,7 +1554,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     render();
     return;
    }
-   prefPreviousKnown=false;
+   prefPreviousKnown=false;affiliateItems=[];appsPromoItems=normalizeAppsPromos({apps:APPS_PROMO_DEFAULT});appsPromoAttemptAt=0;
    s=Records.fresh(Date.now(),detect());needsSetup=true;statKey='';archiveCache={};visibleSeconds=0;videoShown=false;videoReady=false;videoAttempts=0;updateBanner();showSetup();
   }finally{resetting=false}
  }
@@ -1487,7 +1565,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   };
   return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,appOpenErrorMessage,appOpenLastLoadError,appOpenLastLoadErrorMessage,appOpenLastShownAt,appOpenShowError,appOpenShowErrorMessage,appOpenBlock,appOpenRetryDelayMs,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,appsPromos,refreshAppsPromos,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,appOpenErrorMessage,appOpenLastLoadError,appOpenLastLoadErrorMessage,appOpenLastShownAt,appOpenShowError,appOpenShowErrorMessage,appOpenBlock,appOpenRetryDelayMs,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
@@ -1495,7 +1573,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   if(needsSetup){showSetup();return}
   document.documentElement.lang=s.lang;
   const hideHeader=page==='board'||page==='rewards';
-  $('.appHead').hidden=hideHeader;$('#app').style.gridTemplateRows=hideHeader?'minmax(0,1fr) auto auto':'';
+  $('.appHead').hidden=hideHeader;
   document.body.dataset.font=s.font==='arial'?'arial':'normal';main.dataset.page=page;const ctx=context();
   $('.title').textContent=t(page==='home'?'appName':page==='board'?'boardTitle':page);
   $('#brand').style.visibility=page==='home'?'visible':'hidden';const b=$('#share');b.style.visibility=page==='home'&&conf().sharing!==false&&conf().share!==false?'visible':'hidden';b.innerHTML=ico('share');b.setAttribute('aria-label',t('share'));b.onclick=()=>Life.share(context());
@@ -1527,7 +1605,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  window.addEventListener('storage',e=>{if(e.key===K&&e.newValue){try{s=Records.validated(JSON.parse(e.newValue),Date.now(),langs);statKey='';render()}catch{}}});
  let hiddenAt=0;
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){hiddenAt=Date.now();closeLaunchCover();clearEntitlementRetry();if(prefSavePending)queuePrefSave();preloadAppOpen();return}
+  if(document.hidden){hiddenAt=Date.now();closeAppOpenWindow();clearEntitlementRetry();if(prefSavePending)queuePrefSave();preloadAppOpen();return}
   const returnedAt=Date.now();
   if(appOpenPresentationId&&typeof cap().HitoikiAppOpen?.isAppOpenShowing==='function'){
    const rid=appOpenPresentationId;
@@ -1535,15 +1613,15 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   }
   const shareReturn=shareReturnPending&&returnedAt-shareReturnAt>3000;
   const warmReturn=!shareReturn&&hiddenAt&&returnedAt-hiddenAt>10000;
-  const warmCover=warmReturn&&launchMayStart()&&!adShowing&&openLaunchCover(returnedAt+5000);
-  // Start the loading screen immediately on return, before any async
-  // notification/network work; never introduce it over active content.
-  if(warmCover)scheduleBackgroundAppOpen(returnedAt);
+  const warmWindow=warmReturn&&launchMayStart()&&!adShowing&&openAppOpenWindow(returnedAt+5000);
+  // Start the ad decision window before notification/network work.
+  // The home UI stays available throughout.
+  if(warmWindow)scheduleBackgroundAppOpen(returnedAt);
   // Sync delivered notifications before tick/checkpoint as before.
   syncDeliveredNotifications().then(()=>{
-   tick();if(!warmCover)refreshEntitlement();scheduleAchievements();if(Date.now()-lastRefresh>2000)refresh();
+   tick();if(!warmWindow)refreshEntitlement();scheduleAchievements();if(Date.now()-lastRefresh>2000)refresh();
    if(shareReturn){shareReturnPending=false;setTimeout(()=>naturalBreak('share'),400)}
-   else if(warmReturn&&!warmCover)preloadAppOpen();
+   else if(warmReturn&&!warmWindow)preloadAppOpen();
   });
  });
  window.addEventListener('online',()=>{refresh();refreshEntitlement().then(()=>preloadAppOpen())});
@@ -1572,14 +1650,14 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   if(needsSetup){
    showSetup();refreshEntitlement();
   }else{
-   if(launchMayStart()&&!userInteracted)openLaunchCover(launchStartedAt+LAUNCH_AD_WINDOW_MS);
+   if(launchMayStart()&&!userInteracted)openAppOpenWindow(launchStartedAt+LAUNCH_AD_WINDOW_MS);
    try{save()}catch{notify(t('backup'))}
-   // The main content renders behind the skippable startup cover.
-   // After 8 seconds or any interaction the cover is removed, and
-   // late load results are cached rather than displayed.
+   // Render home immediately. Only SDK App Open ads can appear inside
+   // the unchanged initial window; any interaction cancels that window.
+   // Late loads remain cached for a later eligible opportunity.
    render();refresh();
    loadAffiliate();
-   if(inAppOpenScreen())scheduleLaunchAd();else refreshEntitlement();
+   if(appOpenWindowActive())scheduleLaunchAd();else refreshEntitlement();
    await syncDeliveredNotifications();
    scheduleAchievements();
   }

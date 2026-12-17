@@ -222,6 +222,41 @@
       row.append(symbol,el('span','',t(key)),el('small','',value ? value+' ›' : '›')); return row;
     }
     const group = () => {const g = el('section','menuGroup card');container.append(g);return g;};
+    const readPromos=()=>typeof ctx.appsPromos==='function'?ctx.appsPromos():[];
+    let recommendedRow=null;
+    function promoSummary(items){return items.length===1?items[0].name:items.length?t('recommendedAppsCount',{count:items.length}):''}
+    function updatePromoSummary(items=readPromos()){
+      if(!recommendedRow)return;
+      const value=promoSummary(items),small=recommendedRow.children[recommendedRow.children.length-1];
+      small.textContent=value?value+' ›':'›';small.title=value;
+    }
+    function recommendations(){
+      const d=dialog('recommendedApps'),list=el('div','appsPromoList');d.fields.append(list);
+      const draw=(items=readPromos())=>{
+        if(!d.node.open)return;
+        list.replaceChildren();
+        if(!items.length)list.append(el('p','muted',t('noRecommendedApps')));
+        for(const app of items){
+          const link=el('a','appsPromoRow');link.href=app.storeUrl;link.target='_blank';link.rel='noopener noreferrer';
+          link.setAttribute('aria-label',t('viewApp')+' · '+app.name);
+          if(app.iconUrl){
+            const icon=el('img');icon.src=app.iconUrl;icon.alt='';icon.loading='lazy';icon.referrerPolicy='no-referrer';
+            icon.addEventListener('error',()=>icon.remove(),{once:true});link.append(icon);
+          }
+          const text=el('span');text.append(el('strong','',app.name));
+          if(app.label)text.append(el('small','',app.label));
+          link.append(text);list.append(link);
+        }
+        updatePromoSummary(items);
+      };
+      draw();
+      const refresh=async()=>{
+        if(typeof ctx.refreshAppsPromos==='function')await ctx.refreshAppsPromos(true);
+        draw();
+      };
+      d.act('retry',refresh,'soft');
+      refresh().catch(()=>{});
+    }
     function language() {
       const d = dialog('language');
       const select = el('select');
@@ -285,7 +320,9 @@
         const patch = {font:font.value};
         if(start.value !== localTime(s.start)) patch.start = new Date(start.value).getTime();
         const rate=readRate();
-        if (Object.keys(rate).some(k=>oldRate[k]!==rate[k])) patch.rate={...rate,currency:s.currency,fxFromPrev:1};
+        // Saving this form confirms the assumptions for the whole period.
+        // Submit even unchanged values to repair older appended segments.
+        patch.rate={...rate,currency:s.currency,fxFromPrev:1};
         submit.disabled=true;
         try{await d.save(patch);}catch(error){d.message.textContent=errorText(error,'recordSettings');}finally{submit.disabled=false;}
       };
@@ -575,9 +612,6 @@
           if(outcome&&outcome.kind==='restore'&&outcome.status==='success'){
             toastOutcomeOnce((ent&&ent.plan!=='free')?t('restoreDone'):t('restoreNone'));
             if(d.fields.isConnected){d.close();ctx.rerender?.()}else setBusy(false);
-          }else if(ent&&ent.plan&&ent.plan!=='free'){
-            toastOutcomeOnce(t('restoreDone'));
-            if(d.fields.isConnected){d.close();ctx.rerender?.()}else setBusy(false);
           }else if(d.fields.isConnected){
             d.message.textContent=t('storeUnavailable');
             setBusy(false);
@@ -704,11 +738,16 @@
     const locale=group();locale.append(menuRow('language',language,'🌐',names[languages.indexOf(ctx.lang)]),menuRow('currency',currency,'¤',s.currency));
     const record=group();record.append(menuRow('recordSettings',records,'◷'),menuRow('notifications',alerts,'♧'),menuRow('background',()=>scenery(false),'▧'));
     const planGroup=group();planGroup.append(menuRow('plan',plan,'♛',planLabel()));
-    const other=group();other.append(menuRow('accountData',data,'⇅'),menuRow('helpInfo',help,'ⓘ'));
+    const other=group();
+    recommendedRow=menuRow('recommendedApps',recommendations,'▦',promoSummary(readPromos()));
+    recommendedRow.className+=' recommendedAppsRow';updatePromoSummary();
+    other.append(menuRow('accountData',data,'⇅'),menuRow('helpInfo',help,'ⓘ'),recommendedRow);
+    if(typeof ctx.refreshAppsPromos==='function')ctx.refreshAppsPromos().then(()=>updatePromoSummary()).catch(()=>{});
     if(ctx.adsAvailable&&!ctx.paid){
       const privacyRow=menuRow('adPrivacy',async()=>{try{await ctx.showAdPrivacyOptions()}catch{}},'🛡');
       privacyRow.hidden=true;other.append(privacyRow);
       ctx.adPrivacyRequired?.().then(req=>{privacyRow.hidden=!req}).catch(()=>{});
+      if(ctx.storeCfg?.debugAds===true){
       // Small ad-state line for support: consent gate and crash
       // guards, so a screenshot shows why ads are or are not up.
       const dbg=document.createElement('div');
@@ -716,6 +755,7 @@
       const paint=()=>{const d=ctx.adDebug?.()||{};const ao=d.appOpenState||(d.appOpenReady?'ready':'none');const msg=d.appOpenErrorMessage?` - ${String(d.appOpenErrorMessage).slice(0,48)}`:'';const showErr=d.appOpenShowError?` show=failed(${d.appOpenShowError}${d.appOpenShowErrorMessage?` - ${String(d.appOpenShowErrorMessage).slice(0,48)}`:''})`:'';dbg.textContent=`Ads: consent=${d.consentOk?'ok':'blocked'} formGuard=${d.formGuard?'on':'off'} appOpen=${ao}${d.appOpenError?`(${d.appOpenError}${msg})`:''}${showErr}${d.appOpenBlock?` block=${d.appOpenBlock}`:''} appOpenGuard=${d.appOpenGuard?'on':'off'} build=${d.appVersion||'?'}`};
       paint();other.append(dbg);
       setTimeout(paint,1500);setTimeout(paint,4000);setTimeout(paint,15000);
+      }
     }
   }
   globalThis.Settings = {render,onboard};

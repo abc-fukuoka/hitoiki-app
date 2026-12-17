@@ -41,9 +41,14 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
   width:min(100%,620px);height:100vh;height:100dvh;max-height:100dvh;
   margin:auto;padding:env(safe-area-inset-top) 0 0;
   display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
+  grid-template-areas:"head" "content" "banner" "nav";
   overflow:hidden;background:linear-gradient(115deg,#fcf9f1,#f6f0e4 73%,#faf7ef);
   border-inline:1px solid #e4e0d6;
 }
+.appHead {grid-area:head}
+#main {grid-area:content}
+.adBanner {grid-area:banner}
+.bottomNav {grid-area:nav}
 .appHead {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:clamp(44px,7.4dvh,67px);padding:4px var(--gutter);position:relative}
 .appHead h1,.appHead .title,.appHead .brand {font-size:clamp(19px,5.2vw,29px);line-height:1.12;letter-spacing:.035em;font-weight:780}
 .appHead .brand {display:inline-flex;align-items:center;gap:9px}
@@ -101,7 +106,6 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .bottomNav button[aria-current=page],.bottomNav button.active {color:#2f6f3e;font-weight:780}
 .navIcon {display:grid;place-items:center;font-size:22px;line-height:1}
 .adBanner {margin:0 var(--gutter) 4px;display:grid;place-items:center;min-height:50px;padding:2px 6px;border-radius:10px;background:#e9e7e0;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
-.adBanner:empty {display:none}
 .balance,.goalCard {padding:clamp(9px,2.1dvh,20px) clamp(12px,3.5vw,22px);min-width:0}
 .balance {position:relative;isolation:isolate;text-align:center}
 .balance::before,.balance::after {height:60%;max-width:12%;z-index:-1}
@@ -154,6 +158,13 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .menuRow+.menuRow {border-top:1px solid var(--line)}
 .menuRow>small,.menuRow>span:last-child:not(:first-child) {margin-inline-start:auto}
 .menuRow svg {width:20px;height:20px;color:#4e7858;flex:none}
+.appsPromoList {display:grid;gap:8px;min-width:0}
+.appsPromoRow {display:flex;align-items:center;gap:10px;min-width:0;padding:10px;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.appsPromoRow img {width:40px;height:40px;flex:none;object-fit:contain;border-radius:9px}
+.appsPromoRow span {min-width:0;overflow-wrap:anywhere}
+.appsPromoRow strong,.appsPromoRow small {display:block}
+.appsPromoRow small {color:var(--muted);font-size:.8rem}
+.recommendedAppsRow>small {max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .board,.boardList {display:grid;align-content:start;gap:10px}
 .board {padding-block:4px 10px}
 .board h1,.board h2 {font-size:clamp(20px,5.1vw,29px);color:#345246}
@@ -185,7 +196,7 @@ dialog::backdrop {background:#1a2b2559}
   .home,.rewards,.settings {gap:5px}
   .metric {min-height:47px}
   .mini {min-height:35px}
-  .menuRow {min-height:34px}
+  .menuRow {min-height:30px;padding-block:3px}
   .appHead {min-height:40px}
   .appHead .iconBtn {min-width:33px;min-height:33px}
 }

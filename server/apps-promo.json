@@ -1,0 +1,18 @@
+{
+  "apps": [
+    {
+      "iconUrl": "https://abc-fukuoka.github.io/hitoiki-icon.png",
+      "label": "禁煙アプリ",
+      "name": "ひと息貯金",
+      "package": "jp.abc.hitoiki",
+      "storeUrl": "https://play.google.com/store/apps/details?id=jp.abc.hitoiki"
+    },
+    {
+      "iconUrl": "https://abc-fukuoka.github.io/phototidy-icon.png",
+      "label": "写真整理アプリ",
+      "name": "PhotoClean",
+      "package": "jp.abc.phototidy",
+      "storeUrl": "https://play.google.com/store/apps/details?id=jp.abc.phototidy"
+    }
+  ]
+}
