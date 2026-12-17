@@ -153,6 +153,17 @@ const densities = [
   ['mipmap-xxxhdpi', 192, 432],
 ];
 try {
+  // CI recreates native/android from scratch, so the launcher
+  // icons live in android-custom/icons and are copied in here;
+  // resizing from icon-512 below is only a refresh when tools exist.
+  for (const [dir] of densities) {
+    const out = join(resDir, dir);
+    mkdirSync(out, { recursive: true });
+    for (const name of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
+      const custom = join(nativeDir, 'android-custom/icons', dir, name);
+      if (existsSync(custom)) copyFileSync(custom, join(out, name));
+    }
+  }
   for (const [dir, size, fgSize] of densities) {
     const out = join(resDir, dir);
     mkdirSync(out, { recursive: true });
