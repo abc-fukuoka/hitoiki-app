@@ -254,3 +254,16 @@ test('correcting the smoking assumptions recalculates past savings',async()=>{
  assert.equal(saved.rates.length,1,'correction replaces the rate instead of appending');
  assert.equal(saved.rates[0].price,1200);
 });
+
+test('correction also fixes segments left by earlier edits',async()=>{
+ const a=await browser(false,{daysAgo:10,seed:(local)=>{
+  const s=JSON.parse(local.getItem('hitoiki.records.2'));
+  s.rates.push({at:s.start+5*86400000,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1});
+  local.setItem('hitoiki.records.2',JSON.stringify(s));
+ }});
+ const before=a.app.ctx.stats.saved;
+ await a.app.ctx.changeSettings({rate:{daily:20,price:1200,pack:20,currency:'JPY',fxFromPrev:1}});await a.sync();
+ const after=a.app.ctx.stats.saved;
+ assert.ok(Math.abs(after-before*2)<1,'whole history recalculated, got '+before+' -> '+after);
+ assert.equal(JSON.parse(a.local.getItem('hitoiki.records.2')).rates.length,1);
+});

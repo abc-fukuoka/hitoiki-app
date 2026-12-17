@@ -1201,8 +1201,20 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    // a migration entry hit. Currency changes keep the append
    // behavior above so converted segments stay separate.
    const lastIndex=next.rates.length-1;
-   next.rates[lastIndex]={...next.rates[lastIndex],...patch.rate,currency:next.currency,fxFromPrev:next.rates[lastIndex].fxFromPrev??1};
-   if(next.rates.length===1)next.rates[0].at=next.start;
+   if(next.rates.every(r=>(r.currency||next.currency)===next.currency)){
+    // One currency throughout: the correction is the assumption
+    // for the whole history, so collapse any segments left by
+    // earlier append-style edits into a single rate from the
+    // quit start. Replacing only the last segment would leave
+    // the mistaken values in force for the earlier period.
+    next.rates=[{...patch.rate,at:next.start,currency:next.currency,fxFromPrev:1}];
+   }else{
+    // Mixed currencies: apply the same daily/pack correction to
+    // every segment and scale each price by the same ratio so
+    // the recorded currency conversions stay intact.
+    const ratio=patch.rate.price/next.rates[lastIndex].price;
+    next.rates=next.rates.map((r,i)=>({...r,daily:patch.rate.daily,pack:patch.rate.pack,price:i===lastIndex?patch.rate.price:r.price*ratio}));
+   }
   }
   if(next.start>now)throw Error(t('startDate'));
   // The history origin only ever moves earlier, so repeated start-date
