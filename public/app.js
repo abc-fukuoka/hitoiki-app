@@ -1597,8 +1597,12 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   videoAttempting=true;
   try{
    const shown=await maybeInterstitial('video');
-   if(shown){videoShown=true;videoReady=false;return}
-   if(paid()||needsSetup||entitlementState==='paid'){videoShown=true;videoReady=false;return}
+   // Re-arm after a successful display. The shared persisted cooldown
+   // still requires three minutes between all full-screen ads.
+   if(shown){visibleSeconds=0;videoAttempts=0;videoReady=false;return}
+   // Paid/setup exclusions are temporary; do not disable the rest of
+   // this session if the user later becomes eligible again.
+   if(paid()||needsSetup||entitlementState==='paid'){videoReady=false;return}
    const a=read(A,{}),remain=(a.last||0)+60000*ADCFG.minIntervalMinutes-Date.now();
    if(remain>0)return; // cooldown: stay eligible for the next break
    if(++videoAttempts>=VIDEO_MAX_ATTEMPTS){videoShown=true;videoReady=false}

@@ -101,7 +101,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .secondary,.outline,.soft {color:var(--ink);background:linear-gradient(145deg,#fffdf7,#f7f1e5);box-shadow:var(--shadow)}
 .homeActions .primary {border-radius:99px;font-size:clamp(16px,2.4dvh,21px)}
 .homeActions .primary,.homeActions .secondary {min-height:clamp(36px,6.4dvh,56px)}
-.bottomNav {min-width:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px 5px calc(2px + env(safe-area-inset-bottom,0px));background:#fcfaf3;border-top:1px solid #e5dfd1}
+.bottomNav {min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px 5px calc(2px + env(safe-area-inset-bottom,0px));background:#fcfaf3;border-top:1px solid #e5dfd1}
 .bottomNav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:clamp(38px,6.6dvh,58px);padding:3px 1px;color:#5e685f;font-size:clamp(11px,1.65dvh,14px);line-height:1.1;overflow-wrap:anywhere}
 .bottomNav button[aria-current=page],.bottomNav button.active {color:#2f6f3e;font-weight:780}
 .navIcon {display:grid;place-items:center;font-size:22px;line-height:1}

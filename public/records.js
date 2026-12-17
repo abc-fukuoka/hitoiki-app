@@ -121,9 +121,11 @@ const Records=(()=>{
   // Callers may reuse a cache for unchanged histories between timer ticks. Reset it on writes.
   function stats(s, now, cache) {
     const effectiveFirst = effectiveFirstOf(s);
-    const histFirst = through(s.smokes, effectiveFirst - 1);
-    const first = through(s.smokes, s.start - 1);
-    const end = Math.max(first, through(s.smokes, now));
+    // A clock rollback may put both the edited start and stored smokes
+    // ahead of now. Never extend the observed history into the future.
+    const end = through(s.smokes, now);
+    const histFirst = Math.min(end, through(s.smokes, effectiveFirst - 1));
+    const first = Math.min(end, through(s.smokes, s.start - 1));
     const activeRate = Math.max(0, through(s.rates, now, true) - 1);
     const factors = conversionFactors(s);
     const sig = ratesSignature(s, activeRate);
@@ -185,7 +187,10 @@ const Records=(()=>{
     }
     if (st.priorBest > 0 && st.streakSeconds <= st.priorBest) out.push({kind: 'best', key: 'best', at: st.streakStart + (st.priorBest + 1) * 1000});
     if (s.goal && st.progress < 100) {
-      const activeRate = Math.max(0, through(s.rates, now, true) - 1);
+      // With a rolled-back clock, accrual cannot begin before the
+      // stored quit start. Forecast using the rate active at that time.
+      const forecastStart = Math.max(now, s.start);
+      const activeRate = Math.max(0, through(s.rates, forecastStart, true) - 1);
       const rate = s.rates[activeRate];
       const factors = conversionFactors(s);
       const dailySavings = rate ? rate.daily * rate.price / rate.pack * factors[activeRate] : 0;
@@ -194,7 +199,7 @@ const Records=(()=>{
         // remaining amount must include the deficit, not start from zero.
         const remaining = goalAmountInCurrent(s, factors) - st.savedRaw;
         if (remaining > 0) {
-          const at = now + Math.ceil(remaining / dailySavings * DAY);
+          const at = forecastStart + Math.ceil(remaining / dailySavings * DAY);
           if (at > now) out.push({kind: 'goal', key: 'goal', at});
         }
       }
@@ -244,9 +249,8 @@ const Records=(()=>{
   // display/money anchor and never splits a streak.
   function streakSegments(s, now) {
     const effectiveFirst = effectiveFirstOf(s);
-    const histFirst = through(s.smokes, effectiveFirst - 1);
-    const first = through(s.smokes, s.start - 1);
-    const end = Math.max(first, through(s.smokes, now));
+    const end = through(s.smokes, now);
+    const histFirst = Math.min(end, through(s.smokes, effectiveFirst - 1));
     const segments = [];
     let prev = effectiveFirst;
     for (let i = histFirst; i < end; i++) {
