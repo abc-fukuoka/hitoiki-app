@@ -178,7 +178,7 @@
     const rect=panel.getBoundingClientRect(),w=rect.width||420,h=rect.height||410;
     homeSize={w,h};
     const url=source(c),img=getImage(url);
-    const key=[Math.floor(c.stats.seconds),c.stats.saved,c.stats.total,c.stats.progress,c.s.currency,c.lang,w,h,img?.complete,document.body.dataset.font].join('/');
+    const key=[Math.floor(c.stats.seconds),c.stats.best,c.stats.saved,c.stats.total,c.stats.progress,c.s.currency,c.lang,w,h,img?.complete,document.body.dataset.font].join('/');
     if(lastPaint===key)return;
     lastPaint=key;draw(liveCanvas,c,img,w,h);
     accessible.textContent=tr(c,'streak')+' '+period(c,c.stats.seconds)+', '+tr(c,'best')+' '+period(c,c.stats.best)+', '+vals(c).map(([k,v])=>tr(c,k)+' '+v).join(', ');

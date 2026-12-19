@@ -1050,7 +1050,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    if(st.earned[key]&&!s.seen[sk]){s.seen[sk]=true;(s.history||=[]).push({key:sk,kind:'milestone',at:st.earned[key],name:''});if(key==='72m')angelPending=true;return true}
   }else if(id===NOTIF_IDS.best){
    const sk='best-'+st.streakStart;
-   if(st.priorBest>0&&st.streakSeconds>st.priorBest&&!s.seen[sk]){s.seen[sk]=true;(s.history||=[]).push({key:sk,kind:'best',at:st.streakStart+(st.priorBest+1)*1000,name:''});return true}
+   if(st.priorBest>0&&st.bestStreakSeconds>st.priorBest&&!s.seen[sk]){s.seen[sk]=true;(s.history||=[]).push({key:sk,kind:'best',at:st.bestStreakStart+(st.priorBest+1)*1000,name:''});return true}
   }else if(id===NOTIF_IDS.goal){
    // The history time is the moment the savings actually crossed the
    // goal, never the moment the app noticed the delivery.
@@ -1271,8 +1271,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  async function changeSettings(patch){
   if(dataBusy())throw Error('busy');
   const oldLang=s.lang,now=Date.now(),next=cloneData(s);
-  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font','bestOverride'])if(hasOwn(patch,k))next[k]=patch[k];
-  if(hasOwn(patch,'bestOverride'))next.bestOverrideAt=patch.bestOverride==null?null:now;
+  for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font'])if(hasOwn(patch,k))next[k]=patch[k];
   const currencyChanged=hasOwn(patch,'currency')&&patch.currency!==s.currency;
   if(currencyChanged){
    // A currency change must arrive with the new pack price (and the new
@@ -1319,6 +1318,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   // The history origin only ever moves earlier, so repeated start-date
   // changes cannot shrink the all-time best.
   next.historyFirst=Math.min(Number.isFinite(s.historyFirst)?s.historyFirst:s.first,s.first,next.start);
+  Records.applyBestCorrection(next,patch,now);
   s=Records.validated(next,now,langs);save();render();if(s.lang!==oldLang)await refresh();scheduleAchievements()
  }
  function setGoal(goal){if(dataBusy())throw Error('busy');const next={...s,goal:goal?{...goal,currency:s.currency}:goal};Records.validated(next,Date.now(),langs);s=next;save();render();scheduleAchievements()}
@@ -1373,7 +1373,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   const bestKey='best-'+bestSt.streakStart;
   // Accept the legacy key (max(s.start, streak start)) as already seen.
   if(!s.seen[bestKey]&&s.seen['best-'+bestSt.last]){s.seen[bestKey]=true;dirty=true}
-  if(bestSt.priorBest>0&&bestSt.streakSeconds>bestSt.priorBest)announce(bestKey,'best',t('bestReached'),bestSt.streakStart+(bestSt.priorBest+1)*1000);
+  if(bestSt.priorBest>0&&bestSt.bestStreakSeconds>bestSt.priorBest)announce(bestKey,'best',t('bestReached'),bestSt.bestStreakStart+(bestSt.priorBest+1)*1000);
   if(s.goal&&st.progress>=100)announce('goal-'+s.goal.name+'-'+s.goal.amount,'goal',t('goalReached')+' · '+s.goal.name,Records.goalReachedAt(s,Date.now())??Date.now());
   if(dirty)save();
   if(angelPending&&!document.hidden&&!document.querySelector('dialog[open]')){

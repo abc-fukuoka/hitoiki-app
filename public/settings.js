@@ -345,7 +345,8 @@
         try{await d.save({bestOverride:total})}catch(error){d.message.textContent=errorText(error,'best')}finally{submit.disabled=false}
       };
       d.act('bestRecalc',async()=>{await d.save({bestOverride:null})},'soft');
-      d.act('bestMatchCurrent',async()=>{await d.save({bestOverride:Math.max(0,Math.floor(ctx.stats?.streakSeconds||0))})},'soft');
+      // Send an action, not a snapshot captured when settings was rendered.
+      d.act('bestMatchCurrent',async()=>{await d.save({bestMatchCurrent:true})},'soft');
     }
     function alerts() {
       const d = dialog('notifications');const flags = {...s.flags};

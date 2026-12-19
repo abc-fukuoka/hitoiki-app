@@ -49,13 +49,13 @@ const Records=(()=>{
     return Math.min(hf,s.start)
   }
   function ratesSignature(s,activeRate){
-    let sig=String(s.currency)+'|'+activeRate+'|'+s.bestOverride+'|'+s.bestOverrideAt+'|';
+    let sig=String(s.currency)+'|'+activeRate+'|'+s.bestOverride+'|'+s.bestOverrideAt+'|'+s.bestMatchStart+'|';
     // Include every segment (future ones too): conversion factors run to
     // the newest segment, so a future rate change must bust the cache.
     for(let i=0;i<s.rates.length;i++){const r=s.rates[i];sig+=[r.at,r.daily,r.price,r.pack,rateCurrency(s,r),rateFx(r)].join(',')+';'}
     return sig
   }
-  function fresh(now,lang){return {schema:2,start:now,first:now,historyFirst:now,updatedAt:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal',bestOverride:null,bestOverrideAt:null}}
+  function fresh(now,lang){return {schema:2,start:now,first:now,historyFirst:now,updatedAt:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal',bestOverride:null,bestOverrideAt:null,bestMatchStart:null}}
   function threshold(at,index){
     if(index<weeks.length)return at+weeks[index]*DAY;
     const key=milestones[index],months=key==='1y'?12:parseInt(key,10);
@@ -95,6 +95,30 @@ const Records=(()=>{
   // currency segment and converted into s.currency via the fxFromPrev
   // suffix products, so unlike currencies are never added directly;
   // expected (count) is currency-free.
+  // A "match current" correction adopts the displayed streak origin, not
+  // the older all-history origin. Keep it for that streak (including when
+  // it later finishes or is merged by undo), without altering raw history,
+  // savings, or trophies. Ordinary manual corrections have no such cutoff.
+  function bestStartOf(s,from){
+    return Number.isFinite(s.bestOverride)&&s.bestOverride>=0&&Number.isSafeInteger(s.bestMatchStart)&&s.bestMatchStart>=0
+      ?Math.max(from,s.bestMatchStart):from;
+  }
+  function applyBestCorrection(next,patch,now){
+    if(patch.bestMatchCurrent===true){
+      const st=stats(next,now);
+      next.bestOverride=st.seconds;
+      next.bestOverrideAt=now;
+      next.bestMatchStart=next.start;
+    }else if(hasOwn(patch,'bestOverride')){
+      next.bestOverride=patch.bestOverride;
+      next.bestOverrideAt=patch.bestOverride==null?null:now;
+      next.bestMatchStart=null;
+    }else if(hasOwn(patch,'start')&&Number.isSafeInteger(next.bestMatchStart)){
+      // An explicitly earlier start may extend current progress; a later
+      // start must not make an already corrected best shrink.
+      next.bestMatchStart=Math.min(next.bestMatchStart,next.start);
+    }
+  }
   function archive(s, histFirst, first, end, activeRate, effectiveFirst, factors, sig) {
     let expected = 0, expectedCost = 0, cost = 0, best = 0, prev = effectiveFirst;
     const manual=Number.isFinite(s.bestOverride)&&s.bestOverride>=0;
@@ -114,7 +138,7 @@ const Records=(()=>{
       while (s.rates[rateIndex + 1]?.at <= at) rateIndex++;
       if (i >= first) cost += s.rates[rateIndex].price / s.rates[rateIndex].pack * factors[rateIndex];
       best = Math.max(best, at - prev);
-      if(manual&&at>correctedAt)correctedBest=Math.max(correctedBest,Math.floor((at-prev)/1000));
+      if(manual&&at>correctedAt)correctedBest=Math.max(correctedBest,Math.floor(Math.max(0,at-bestStartOf(s,prev))/1000));
       addAwards(earned, prev, at);
       prev = at;
     }
@@ -145,6 +169,8 @@ const Records=(()=>{
     const value = a.expectedCost + quantity * rate.price / rate.pack * factors[activeRate] - a.cost;
     const seconds = Math.floor(Math.max(0, now - a.last) / 1000);
     const streakSeconds = Math.floor(Math.max(0, now - a.streakStart) / 1000);
+    const bestStreakStart=bestStartOf(s,a.streakStart);
+    const bestStreakSeconds=Math.floor(Math.max(0,now-bestStreakStart)/1000);
     const priorBest = Number.isFinite(s.bestOverride)&&s.bestOverride>=0?a.correctedBest:Math.floor(a.best / 1000);
     // savedRaw keeps the unclamped (possibly negative) savings for goal
     // forecasts; saved is the display value clamped at zero.
@@ -166,8 +192,8 @@ const Records=(()=>{
     const total = end - histFirst, totalSinceStart = end - first;
     const goalAmount = goalAmountInCurrent(s, factors);
     return {
-      seconds, streakSeconds, streakStart: a.streakStart,
-      best: Math.max(priorBest, streakSeconds), priorBest, toBest: Math.max(0, priorBest - streakSeconds),
+      seconds, streakSeconds, streakStart: a.streakStart, bestStreakStart, bestStreakSeconds,
+      best: Math.max(priorBest, bestStreakSeconds), priorBest, toBest: Math.max(0, priorBest - bestStreakSeconds),
       saved, savedRaw, currency: s.currency, goalAmount,
       count: Math.max(0, Math.floor(expected - totalSinceStart + 1e-8)),
       average: now > s.start ? totalSinceStart * DAY / (now - s.start) : 0,
@@ -189,7 +215,9 @@ const Records=(()=>{
       const at = threshold(st.streakStart, i);
       if (at > now) out.push({kind: 'milestone', key, at});
     }
-    if (st.priorBest > 0 && st.streakSeconds <= st.priorBest) out.push({kind: 'best', key: 'best', at: st.streakStart + (st.priorBest + 1) * 1000});
+    if (st.priorBest > 0 && st.bestStreakSeconds <= st.priorBest &&
+        !s.seen?.['best-'+st.streakStart] && !s.seen?.['best-'+st.last])
+      out.push({kind: 'best', key: 'best', at: st.bestStreakStart + (st.priorBest + 1) * 1000});
     if (s.goal && st.progress < 100) {
       // With a rolled-back clock, accrual cannot begin before the
       // stored quit start. Forecast using the rate active at that time.
@@ -297,28 +325,41 @@ const Records=(()=>{
     const manual=Number.isFinite(s.bestOverride)&&s.bestOverride>=0;
     const correctedAt=Number.isSafeInteger(s.bestOverrideAt)?s.bestOverrideAt:(s.updatedAt??0);
     let correctedBestMs=manual?Math.floor(s.bestOverride)*1000:0;
+    // Matching again can raise the correction threshold in a streak that
+    // has already sent a best notification. Undo must not erase a real,
+    // earlier notification for the same surviving streak merely because
+    // it hasn't crossed the new threshold yet.
+    const previousBestHistory=new Map();
+    if(manual&&Number.isSafeInteger(s.bestMatchStart)&&Array.isArray(s.history))
+      for(const e of s.history)if(e?.kind==='best')previousBestHistory.set(e.key,e);
     for (const seg of streakSegments(s, now)) {
-      const duration = seg.to - seg.from;
+      const rawDuration=seg.to-seg.from;
+      const corrected=manual&&(seg.current||seg.to>correctedAt);
+      const bestFrom=corrected?bestStartOf(s,seg.from):seg.from;
+      const duration=Math.max(0,seg.to-bestFrom);
+      const key='best-'+seg.from,legacy='best-'+Math.max(s.start,seg.from);
+      const old=corrected?(previousBestHistory.get(key)||previousBestHistory.get(legacy)):null;
+      const retained=!!(old&&(prevSeen[key]||prevSeen[legacy])&&Number.isFinite(old.at)&&old.at>=seg.from&&old.at<=seg.to&&old.at<=now);
+      if(retained){seen[key]=true;history.push({key,kind:'best',at:old.at,name:''})}
       if (duration > 0) {
-        const thresholdMs=manual&&(seg.current||seg.to>correctedAt)?correctedBestMs:bestBeforeMs;
-        if (thresholdMs > 0) {
+        const thresholdMs=corrected?correctedBestMs:bestBeforeMs;
+        if (!retained&&thresholdMs > 0) {
           const prevSec = Math.floor(thresholdMs / 1000);
           if (Math.floor(duration / 1000) > prevSec) {
-            const at = seg.from + (prevSec + 1) * 1000;
+            const at = bestFrom + (prevSec + 1) * 1000;
             if (at <= seg.to && at <= now) {
-              const key = 'best-' + seg.from;
               // Accept the legacy key shape (max(s.start, segment start))
               // so already-notified bests are not announced again.
-              if (prevSeen[key] || prevSeen['best-' + Math.max(s.start, seg.from)]) {
+              if (prevSeen[key] || prevSeen[legacy]) {
                 seen[key] = true;
                 history.push({key, kind: 'best', at, name: ''});
               }
             }
           }
         }
-        bestBeforeMs = Math.max(bestBeforeMs, duration);
         if(manual&&seg.to>correctedAt)correctedBestMs=Math.max(correctedBestMs,duration);
       }
+      bestBeforeMs=Math.max(bestBeforeMs,rawDuration);
     }
     for (const key of Object.keys(prevSeen)) if (key.startsWith('goal-')) seen[key] = true;
     if (Array.isArray(s.history)) {
@@ -337,7 +378,7 @@ const Records=(()=>{
     let dataMax=now;
     const consider=(v)=>{if(Number.isSafeInteger(v)&&v>=0&&v>dataMax)dataMax=v};
     if(isObj(s)){
-      consider(s.start);consider(s.first);consider(s.historyFirst);consider(s.updatedAt);consider(s.bestOverrideAt);
+      consider(s.start);consider(s.first);consider(s.historyFirst);consider(s.updatedAt);consider(s.bestOverrideAt);consider(s.bestMatchStart);
       if(Array.isArray(s.rates))for(const r of s.rates)consider(r?.at);
       if(Array.isArray(s.smokes))for(const t of s.smokes)consider(t);
       if(isObj(s.earned))for(const v of Object.values(s.earned))consider(v);
@@ -380,6 +421,7 @@ const Records=(()=>{
     // Freeze the correction boundary once, including older backups.
     // Later saves must not move it and hide genuinely newer records.
     base.bestOverrideAt=base.bestOverride==null?null:validDate(s.bestOverrideAt,effectiveNow)?s.bestOverrideAt:validDate(s.updatedAt,effectiveNow)?s.updatedAt:now;
+    base.bestMatchStart=base.bestOverride!=null&&validDate(s.bestMatchStart,effectiveNow)?s.bestMatchStart:null;
     if(!isObj(base.earned))base.earned={};
     if(!isObj(base.seen))base.seen={};
     if(!Array.isArray(base.history))base.history=[];
@@ -387,5 +429,5 @@ const Records=(()=>{
     return base
   }
   function migrate(old,now,lang){const s=fresh(now,lang);if(old?.v===1&&old.demo!==true&&Number.isFinite(old.start)&&old.rates?.length){s.start=old.start;s.historyFirst=Math.min(s.first,s.start);s.rates=old.rates.map(r=>r&&typeof r==='object'&&!Array.isArray(r)?{...r,currency:currencyCode.test(r.currency)?r.currency:s.currency,fxFromPrev:Number.isFinite(r.fxFromPrev)&&r.fxFromPrev>0&&r.fxFromPrev<=1e12?r.fxFromPrev:1}:r);s.smokes=[...new Set(old.smokes||[])].sort((a,b)=>a-b);const g=old.goals?.find(x=>x.at==null);if(g)s.goal={name:g.name,amount:g.cost,photo:''}}return s}
-  return {DAY,milestones,awardLabel,displayAward,fresh,stats,nextAwards,goalReachedAt,rebuildAchievements,validated,migrate}
+  return {DAY,milestones,awardLabel,displayAward,fresh,stats,applyBestCorrection,nextAwards,goalReachedAt,rebuildAchievements,validated,migrate}
 })();if(typeof module!=='undefined')module.exports=Records;

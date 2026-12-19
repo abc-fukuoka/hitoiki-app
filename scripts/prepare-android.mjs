@@ -205,6 +205,6 @@ if (existsSync(varsPath)) {
 const bgPath = join(androidDir, "app", "build.gradle");
 if (existsSync(bgPath)) {
   let bg = readFileSync(bgPath, "utf8");
-  bg = bg.replace(/versionCode\s+\d+/, "versionCode 9");
+  bg = bg.replace(/versionCode\s+\d+/, "versionCode 10");
   writeFileSync(bgPath, bg);
 }

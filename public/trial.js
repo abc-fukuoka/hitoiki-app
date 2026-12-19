@@ -174,7 +174,8 @@
   }
   if(next.start>now)throw Error(t('startDate'));
   next.historyFirst=Math.min(Number.isFinite(s.historyFirst)?s.historyFirst:s.first,s.first,next.start);
-  Records.validated(next,now,langs);s=next;save();render();if(s.lang!==oldLang)await refresh()
+  Records.applyBestCorrection(next,patch,now);
+  s=Records.validated(next,now,langs);save();render();if(s.lang!==oldLang)await refresh()
  }
  function setGoal(goal){if(dataBusy())throw Error('busy');const next={...s,goal:goal?{...goal,currency:s.currency}:goal};Records.validated(next,Date.now(),langs);s=next;save();render()}
  function smoke(){if(dataBusy())return;const n=Date.now();if(n<smokeLock||n-(s.smokes[s.smokes.length-1]||0)<1500)return;smokeLock=n+1500;
@@ -205,7 +206,7 @@
   // legacy key (max(s.start, streak start)) counts as already seen.
   const bestKey='best-'+st.streakStart;
   if(!s.seen[bestKey]&&s.seen['best-'+st.last]){s.seen[bestKey]=true;dirty=true}
-  if(st.priorBest>0&&st.streakSeconds>st.priorBest)announce(bestKey,'best',t('bestReached'),st.streakStart+(st.priorBest+1)*1000);
+  if(st.priorBest>0&&st.bestStreakSeconds>st.priorBest)announce(bestKey,'best',t('bestReached'),st.bestStreakStart+(st.priorBest+1)*1000);
   if(s.goal&&st.progress>=100)announce('goal-'+s.goal.name+'-'+s.goal.amount,'goal',t('goalReached')+' · '+s.goal.name,Records.goalReachedAt(s,Date.now())??Date.now());
   if(dirty)save();
   if(angelPending&&!document.hidden&&!document.querySelector('dialog[open]')){

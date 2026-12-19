@@ -91,3 +91,18 @@ test('trial reset: verified deletion returns to setup',async()=>{
  assert.equal(t.local.getItem('hitoiki.records.2'),null,'records are deleted');
  assert.ok(t.app.setup,'setup is shown after verified deletion');
 });
+
+test('trial shared best-match action uses the displayed start and supports recalculation',async()=>{
+ const DAY=86400000;
+ const t=await trial({seed:n=>({
+   schema:2,start:n-3*DAY,first:n-210*DAY,historyFirst:n-210*DAY,updatedAt:n,lang:'ja',currency:'JPY',
+   rates:[{at:n-210*DAY,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],
+   smokes:[n-10*DAY],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],
+   favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal'
+ })});
+ await t.app.ctx.changeSettings({bestMatchCurrent:true});await t.sync();
+ assert.equal(t.app.ctx.stats.best,t.app.ctx.stats.seconds);
+ assert.ok(t.app.ctx.stats.best>=3*86400&&t.app.ctx.stats.best<3*86400+10);
+ await t.app.ctx.changeSettings({bestOverride:null});await t.sync();
+ assert.equal(t.app.ctx.stats.best,200*86400);
+});
