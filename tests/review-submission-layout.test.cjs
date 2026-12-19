@@ -16,12 +16,13 @@ test('adaptive banner sizes reserve their actual height before and after rotatio
  sizeChange({height:0});assert.equal(a.node('.adBanner').style.minHeight,'0px');
  assert.equal(order[0],'bannerAdSizeChanged');
 });
-test('release prep maps existing Groovy version codes to 7 and is idempotent',()=>{
+test('release prep maps existing Groovy version codes to the target and is idempotent',()=>{
  const source=fs.readFileSync('scripts/prepare-android.mjs','utf8'),block=source.slice(source.indexOf('// Bump versionCode'));
+ const target=source.match(/versionCode (\d+)/)[1];
  for(const old of [1,6,7,99]){
   let content=`android { defaultConfig { versionCode ${old} } }`;
   const c={androidDir:'/test',join:(...p)=>p.join('/'),existsSync:()=>true,readFileSync:()=>content,writeFileSync:(_,s)=>content=s};
-  vm.runInNewContext(block,c);assert.match(content,/versionCode 7\b/);
+  vm.runInNewContext(block,c);assert.match(content,new RegExp('versionCode '+target+'\\b'));
   const first=content;vm.runInNewContext(block,{...c});assert.equal(content,first);
  }
 });

@@ -19,3 +19,16 @@ test('bestOverride survives validation and invalid values are dropped',()=>{
  s.bestOverride=-5;
  assert.equal(R.validated(JSON.parse(JSON.stringify(s)),T,['ja']).bestOverride,null);
 });
+
+test('matching the best to the current streak keeps it after smoking', () => {
+  const T = Date.UTC(2026, 0, 1), D = 86400000;
+  const s = R.fresh(T, 'ja'); s.start = T; s.first = T; s.historyFirst = T;
+  s.smokes = [T + 100 * D];
+  const now = T + 103 * D;
+  const streak = R.stats(s, now).streakSeconds;
+  assert.equal(streak, 3 * 86400);
+  s.bestOverride = streak; s.bestOverrideAt = now;
+  assert.equal(R.stats(s, now).best, 3 * 86400);
+  s.smokes.push(now + 2 * D);
+  assert.equal(R.stats(s, now + 2 * D + 1000).best, 5 * 86400);
+});

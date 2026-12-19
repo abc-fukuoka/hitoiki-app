@@ -120,6 +120,7 @@
  ],
  "bestEditNote": ["間違って記録された場合に修正できます","Correct this if it was recorded by mistake","잘못 기록된 경우 수정할 수 있습니다","如果记录有误，可以在此修正","如果紀錄有誤，可以在此修正","แก้ไขได้หากบันทึกผิด","Có thể sửa nếu ghi nhầm","Bisa diperbaiki jika tercatat keliru","Corrígelo si se registró por error","Corrigez si l’enregistrement est erroné","Korrigiere dies bei einem Fehler","Corrija se foi registrado por engano"],
  "bestRecalc": ["記録から計算し直す","Recalculate from records","기록으로 다시 계산","根据记录重新计算","根據紀錄重新計算","คำนวณใหม่จากบันทึก","Tính lại từ bản ghi","Hitung ulang dari catatan","Recalcular desde los registros","Recalculer à partir des enregistrements","Aus den Aufzeichnungen neu berechnen","Recalcular a partir dos registros"],
+ "bestMatchCurrent": ["今の記録に合わせる","Match current record","현재 기록에 맞추기","与当前记录一致","與目前紀錄一致","ตั้งให้เท่ากับสถิติปัจจุบัน","Đặt bằng kỷ lục hiện tại","Samakan dengan rekor saat ini","Igualar al récord actual","Aligner sur le record actuel","An aktuellen Rekord anpassen","Igualar ao recorde atual"],
  "best": [
   "過去最高記録",
   "Personal best",
