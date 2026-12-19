@@ -49,13 +49,13 @@ const Records=(()=>{
     return Math.min(hf,s.start)
   }
   function ratesSignature(s,activeRate){
-    let sig=String(s.currency)+'|'+activeRate+'|';
+    let sig=String(s.currency)+'|'+activeRate+'|'+s.bestOverride+'|'+s.bestOverrideAt+'|';
     // Include every segment (future ones too): conversion factors run to
     // the newest segment, so a future rate change must bust the cache.
     for(let i=0;i<s.rates.length;i++){const r=s.rates[i];sig+=[r.at,r.daily,r.price,r.pack,rateCurrency(s,r),rateFx(r)].join(',')+';'}
     return sig
   }
-  function fresh(now,lang){return {schema:2,start:now,first:now,historyFirst:now,updatedAt:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal',bestOverride:null}}
+  function fresh(now,lang){return {schema:2,start:now,first:now,historyFirst:now,updatedAt:now,lang,currency:'JPY',rates:[{at:now,daily:20,price:600,pack:20,currency:'JPY',fxFromPrev:1}],smokes:[],goal:null,flags:{milestone:true,best:true,goal:true},earned:{},seen:{},history:[],favorites:[],pinned:null,pinnedPhoto:'',bgMode:'auto',pinnedScene:null,font:'normal',bestOverride:null,bestOverrideAt:null}}
   function threshold(at,index){
     if(index<weeks.length)return at+weeks[index]*DAY;
     const key=milestones[index],months=key==='1y'?12:parseInt(key,10);
@@ -97,6 +97,9 @@ const Records=(()=>{
   // expected (count) is currency-free.
   function archive(s, histFirst, first, end, activeRate, effectiveFirst, factors, sig) {
     let expected = 0, expectedCost = 0, cost = 0, best = 0, prev = effectiveFirst;
+    const manual=Number.isFinite(s.bestOverride)&&s.bestOverride>=0;
+    const correctedAt=Number.isSafeInteger(s.bestOverrideAt)?s.bestOverrideAt:(s.updatedAt??0);
+    let correctedBest=manual?Math.floor(s.bestOverride):0;
     for (let i = 0; i < activeRate; i++) {
       const r = s.rates[i];
       const span = Math.max(0, s.rates[i + 1].at - Math.max(s.start, i ? r.at : s.start));
@@ -111,12 +114,13 @@ const Records=(()=>{
       while (s.rates[rateIndex + 1]?.at <= at) rateIndex++;
       if (i >= first) cost += s.rates[rateIndex].price / s.rates[rateIndex].pack * factors[rateIndex];
       best = Math.max(best, at - prev);
+      if(manual&&at>correctedAt)correctedBest=Math.max(correctedBest,Math.floor((at-prev)/1000));
       addAwards(earned, prev, at);
       prev = at;
     }
     const streakStart = prev;
     const last = Math.max(s.start, streakStart);
-    return {histFirst, first, end, activeRate, effectiveFirst, start: s.start, sig, expected, expectedCost, cost, earned, last, streakStart, best};
+    return {histFirst, first, end, activeRate, effectiveFirst, start: s.start, sig, expected, expectedCost, cost, earned, last, streakStart, best, correctedBest};
   }
   // Callers may reuse a cache for unchanged histories between timer ticks. Reset it on writes.
   function stats(s, now, cache) {
@@ -141,7 +145,7 @@ const Records=(()=>{
     const value = a.expectedCost + quantity * rate.price / rate.pack * factors[activeRate] - a.cost;
     const seconds = Math.floor(Math.max(0, now - a.last) / 1000);
     const streakSeconds = Math.floor(Math.max(0, now - a.streakStart) / 1000);
-    const priorBest = Number.isFinite(s.bestOverride)&&s.bestOverride>=0?Math.floor(s.bestOverride):Math.floor(a.best / 1000);
+    const priorBest = Number.isFinite(s.bestOverride)&&s.bestOverride>=0?a.correctedBest:Math.floor(a.best / 1000);
     // savedRaw keeps the unclamped (possibly negative) savings for goal
     // forecasts; saved is the display value clamped at zero.
     const savedRaw = Math.floor(value * 100 + 0.00001) / 100;
@@ -290,11 +294,15 @@ const Records=(()=>{
       }
     }
     let bestBeforeMs = 0;
+    const manual=Number.isFinite(s.bestOverride)&&s.bestOverride>=0;
+    const correctedAt=Number.isSafeInteger(s.bestOverrideAt)?s.bestOverrideAt:(s.updatedAt??0);
+    let correctedBestMs=manual?Math.floor(s.bestOverride)*1000:0;
     for (const seg of streakSegments(s, now)) {
       const duration = seg.to - seg.from;
       if (duration > 0) {
-        if (bestBeforeMs > 0) {
-          const prevSec = Math.floor(bestBeforeMs / 1000);
+        const thresholdMs=manual&&(seg.current||seg.to>correctedAt)?correctedBestMs:bestBeforeMs;
+        if (thresholdMs > 0) {
+          const prevSec = Math.floor(thresholdMs / 1000);
           if (Math.floor(duration / 1000) > prevSec) {
             const at = seg.from + (prevSec + 1) * 1000;
             if (at <= seg.to && at <= now) {
@@ -309,6 +317,7 @@ const Records=(()=>{
           }
         }
         bestBeforeMs = Math.max(bestBeforeMs, duration);
+        if(manual&&seg.to>correctedAt)correctedBestMs=Math.max(correctedBestMs,duration);
       }
     }
     for (const key of Object.keys(prevSeen)) if (key.startsWith('goal-')) seen[key] = true;
@@ -328,7 +337,7 @@ const Records=(()=>{
     let dataMax=now;
     const consider=(v)=>{if(Number.isSafeInteger(v)&&v>=0&&v>dataMax)dataMax=v};
     if(isObj(s)){
-      consider(s.start);consider(s.first);consider(s.historyFirst);consider(s.updatedAt);
+      consider(s.start);consider(s.first);consider(s.historyFirst);consider(s.updatedAt);consider(s.bestOverrideAt);
       if(Array.isArray(s.rates))for(const r of s.rates)consider(r?.at);
       if(Array.isArray(s.smokes))for(const t of s.smokes)consider(t);
       if(isObj(s.earned))for(const v of Object.values(s.earned))consider(v);
@@ -368,6 +377,9 @@ const Records=(()=>{
     }
     if(typeof base.pinnedPhoto!=='string'||!/^data:image\/(?:jpeg|webp|png);base64,[a-z0-9+/=]+$/i.test(base.pinnedPhoto)||base.pinnedPhoto.length>=2200000)base.pinnedPhoto='';
     base.bestOverride=Number.isFinite(base.bestOverride)&&base.bestOverride>=0&&base.bestOverride<=3155760000?Math.floor(base.bestOverride):null;
+    // Freeze the correction boundary once, including older backups.
+    // Later saves must not move it and hide genuinely newer records.
+    base.bestOverrideAt=base.bestOverride==null?null:validDate(s.bestOverrideAt,effectiveNow)?s.bestOverrideAt:validDate(s.updatedAt,effectiveNow)?s.updatedAt:now;
     if(!isObj(base.earned))base.earned={};
     if(!isObj(base.seen))base.seen={};
     if(!Array.isArray(base.history))base.history=[];

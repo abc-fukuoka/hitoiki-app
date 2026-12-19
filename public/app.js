@@ -474,10 +474,22 @@ window.addEventListener('pointerdown',noteUserInteraction,{capture:true,passive:
 window.addEventListener('touchstart',noteUserInteraction,{capture:true,passive:true});
 window.addEventListener('keydown',noteUserInteraction,{capture:true});
  function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
- // The bottom navigation sits flush at the screen bottom and the
- // banner goes above it, so the native banner's bottom margin is
- // the navigation bar's measured height (safe-area included).
+ // The banner is below the navigation, flush with the native bottom.
  function bannerBottomMargin(){return 0}
+ let bannerSizePlugin=null,bannerSizePending=null;
+ async function installBannerSizeListener(admob){
+  if(typeof admob.addListener!=='function')return;
+  if(bannerSizePlugin===admob)return bannerSizePending;
+  bannerSizePlugin=admob;
+  bannerSizePending=(async()=>{
+   try{await admob.addListener('bannerAdSizeChanged',size=>{
+    const height=size?.height;
+    if(typeof height!=='number'||!Number.isFinite(height)||height<0||height>1000)return;
+    const spacer=$('.adBanner');if(spacer)spacer.style.minHeight=Math.ceil(height)+'px';
+   })}catch{bannerSizePlugin=null}
+  })();
+  return bannerSizePending;
+ }
  // App Open load/show results from the native side are dispatched
  // by request ID (window.__hitoikiAppOpenLoad(loaded, requestId,
  // code, message) / window.__hitoikiAppOpen(shown, requestId,
@@ -609,6 +621,9 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    const ids=(storeCfg().admob||{})[platform]||(storeCfg().admob||{}).android||{};
    return{
     async init(){
+     // Subscribe before showing a native adaptive banner. A fixed HTML
+     // spacer can otherwise leave taller ads covering the navigation.
+     await installBannerSizeListener(admob);
      await admob.initialize({initializeForTesting:!storeCfg().admobProduction});
      consentOk=await fetchConsentOk(admob);
     },
@@ -868,10 +883,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   el.hidden=!adEligible('banner');el.textContent='';el.setAttribute('aria-hidden','true');
   const ads=adsPlugin();if(!ads)return;
   if(show){
-   // The native banner's bottom margin depends on the navigation
-   // height, which is only final after the nav buttons render.
-   // If the margin changed since the banner was shown, re-show it
-   // so it never sits on top of the navigation buttons.
+   // Reposition an existing banner if the native margin changes.
    if(bannerShown&&Math.abs(bannerBottomMargin()-lastBannerMargin)>2){bannerShown=false;ads.hideBanner().catch(()=>{})}
    if(bannerShown)return;
    adsInit().then(async()=>{refreshConsent();if(adEligible('banner')&&!appOpenWindowActive()&&!appOpenPresentationId&&consentOk&&!bannerShown){bannerShown=true;lastBannerMargin=bannerBottomMargin();try{await ads.showBanner();if(!adEligible('banner')||paid()||appOpenWindowActive()||appOpenPresentationId){bannerShown=false;ads.hideBanner().catch(()=>{})}}catch{bannerShown=false}}}).catch(()=>{bannerShown=false});
@@ -1260,6 +1272,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   if(dataBusy())throw Error('busy');
   const oldLang=s.lang,now=Date.now(),next=cloneData(s);
   for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font','bestOverride'])if(hasOwn(patch,k))next[k]=patch[k];
+  if(hasOwn(patch,'bestOverride'))next.bestOverrideAt=patch.bestOverride==null?null:now;
   const currencyChanged=hasOwn(patch,'currency')&&patch.currency!==s.currency;
   if(currencyChanged){
    // A currency change must arrive with the new pack price (and the new

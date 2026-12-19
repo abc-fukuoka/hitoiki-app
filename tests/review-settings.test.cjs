@@ -61,3 +61,20 @@ test('a failed purchase restore cannot be reported as restored from cached paid 
  await a.open('plan');assert.equal(a.timers.length,1);verifying=false;a.timers[0]();
  assert.ok(!a.toasts.includes('restoreDone'),'cached lifetime is not proof of this restore');
 });
+
+test('manual best form reads days, hours and minutes and clears the override on recalculation',async()=>{
+ const a=harness({stats:{best:5*86400+8*3600+9*60+27}});
+ await a.open('best');
+ const form=walk(a.body).find(x=>x.tag==='form');
+ const fields=walk(form).filter(x=>x.tag==='input'&&x.type==='number');
+ assert.deepEqual(fields.map(x=>x.value),['5','8','9']);
+ assert.deepEqual(fields.map(x=>x.max),['36500','23','59']);
+ fields[0].value='2';fields[1].value='3';fields[2].value='4';
+ await form.onsubmit({preventDefault(){}});
+ assert.equal(a.patches[0].bestOverride,2*86400+3*3600+4*60);
+ await a.open('best');
+ const recalc=walk(a.body).find(x=>x.tag==='button'&&x.textContent==='bestRecalc'&&!x.removed);
+ assert.ok(recalc);
+ await recalc.onclick();
+ assert.equal(a.patches[1].bestOverride,null);
+});
