@@ -227,3 +227,4 @@ dialog::backdrop {background:#1a2b2559}
 .awardIcon {display:block;object-fit:contain;aspect-ratio:1;height:auto;max-width:100%;margin-inline:auto}
 .trophyList .goalCard {justify-items:center}
 .postAward .awardIcon {width:32px;max-width:100%}
+.appsPromoSection{margin-top:16px}.appsPromoSection h2{margin:0 0 8px;font-size:1rem}

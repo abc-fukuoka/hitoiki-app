@@ -531,12 +531,35 @@
       const row=el('div','between');row.append(achieved,pct);details.append(row,track,left);content.append(details);goal.append(content);Object.assign(fields,{achieved,pct,bar,track,left});
     }page.append(balance,goal);
     if(!capture){
-      let ads=typeof c.appliedAds==='function'?c.appliedAds():[];
-      // Affiliate ads appear only for confirmed free users; paid and
-      // unconfirmed users see our own app promos only.
-      if(c.entitlementState!=='free')ads=Array.isArray(ads)?ads.filter(isOwnAppPromo):[];
-      if(Array.isArray(ads)&&ads.length){
-        const carousel=offersCarousel(c,ads);if(carousel)page.append(carousel);
+      // PR (affiliate products) and おすすめアプリ (our own apps) are
+      // separate sections: PR first, recommended apps below it.
+      // Affiliate ads appear only for confirmed free users, and our
+      // own app promos never mix into the PR carousel.
+      if(c.entitlementState==='free'){
+        const ads=(typeof c.appliedAds==='function'?c.appliedAds():[]).filter(a=>!isOwnAppPromo(a));
+        if(Array.isArray(ads)&&ads.length){
+          const carousel=offersCarousel(c,ads);if(carousel)page.append(carousel);
+        }
+      }
+      const promos=typeof c.appsPromos==='function'?c.appsPromos():[];
+      if(Array.isArray(promos)&&promos.length){
+        const section=el('section','appsPromoSection');
+        section.append(el('h2','',tr(c,'recommendedApps')));
+        const list=el('div','appsPromoList');
+        for(const app of promos){
+          const url=safeURL(app.storeUrl);if(!url)continue;
+          const link=el('a','appsPromoRow');link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+          link.setAttribute('aria-label',tr(c,'viewApp')+' · '+app.name);
+          const iconURL=safeURL(app.iconUrl,true);
+          if(iconURL){
+            const icon=el('img');icon.alt='';icon.loading='lazy';icon.referrerPolicy='no-referrer';icon.src=iconURL;
+            icon.addEventListener('error',()=>icon.remove(),{once:true});link.append(icon);
+          }
+          const text=el('span');text.append(el('strong','',app.name));
+          if(app.label)text.append(el('small','',app.label));
+          link.append(text);list.append(link);
+        }
+        if(list.children.length){section.append(list);page.append(section)}
       }
     }
     host.replaceChildren(page);if(!capture)rewardLive=fields;updateReward(c,fields);
