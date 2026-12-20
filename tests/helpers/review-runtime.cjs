@@ -38,7 +38,7 @@ async function browser(opts={}){
  const runtime=vm.createContext({
   localStorage:local,sessionStorage:storage(),document,window:desktop,navigator:{languages:['ja-JP']},
   location:{origin:'capacitor://localhost'},sceneNames:['One'],structuredClone,URL,Intl,Blob,Date:FakeDate,
-  fetch:async()=>{throw new Error('offline')},
+  fetch:opts.fetch|| (async()=>{throw new Error('offline')}),
   setTimeout:setTimeoutFake,clearTimeout:clearTimeoutFake,setInterval(fn,delay){if(delay===1000)app.tick=fn;return 0},clearInterval(){},
   crypto:require('node:crypto').webcrypto,TextEncoder,
   Capacitor:opts.capacitor||undefined,

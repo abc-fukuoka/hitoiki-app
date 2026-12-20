@@ -33,11 +33,11 @@
         .rewards .balance .value{font-size:clamp(24px,5dvh,35px)}
       }
       @media(max-height:500px) and (orientation:landscape){
-        .rewards{display:grid;grid-template-columns:.8fr 1.2fr;grid-template-rows:minmax(0,1fr) auto;align-content:start}
+        .rewards{display:grid;grid-template-columns:.8fr 1.2fr;grid-template-rows:auto;align-content:start}
         .rewards .balance,.rewards .goalCard{min-height:0;align-self:start}
         .rewards .goalCard{font-size:12px;gap:1px}.rewards .goalCard img{max-height:45px}
         .rewards .goalCard .between{gap:4px}
-        .rewards .offerGrid{grid-column:1/-1}
+        .rewards .offerGrid,.rewards .appsPromoSection{grid-column:1/-1}
         .rewards .offer{grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
         .rewards .offer img{max-height:30px}.rewards .offerDescription,.rewards .offerLinkText{display:none}
         .rewards .offer a{font-size:12px}.rewards .offer .num{font-size:12px}
@@ -445,25 +445,31 @@
     const rawBalance=Number.isFinite(s.savedRaw)?s.savedRaw:current;
     r.left.textContent=tr(c,'remaining')+'  '+c.money(Math.max(0,goalAmount-rawBalance));
   }
-  // Paid users only see our own apps. Judge strictly by store package /
-  // app id in the link URL, never by type or id naming conventions.
+  // Match the configured apps by trusted destination, not ad labels.
+  // Store identities ignore campaign query parameters / locale paths.
   const OWN_PACKAGES=['jp.abc.phototidy','jp.abc.hitoiki'];
   const OWN_APPLE_IDS=[];
-  function isOwnAppPromo(a){
-    if(!a)return false;
-    const raw=a.url||a.affiliateURL||a.affiliateUrl;
-    if(!raw)return false;
+  function promoIdentity(raw){
+    if(!raw)return '';
     let u;
-    try{u=new URL(raw,location.href)}catch{return false}
-    if(u.protocol!=='https:')return false;
+    try{u=new URL(raw)}catch{return ''}
+    if(u.protocol!=='https:'||u.username||u.password)return '';
     if(u.hostname==='play.google.com'&&u.pathname==='/store/apps/details'){
-      return OWN_PACKAGES.indexOf(u.searchParams.get('id')||'')>=0;
+      const id=u.searchParams.get('id');if(id)return 'play:'+id;
     }
     if(u.hostname==='apps.apple.com'){
       const m=u.pathname.match(/\/id(\d+)(?:[/?#]|$)/);
-      return !!m&&OWN_APPLE_IDS.indexOf(m[1])>=0;
+      if(m)return 'apple:'+m[1];
     }
-    return false;
+    u.hash='';return u.href;
+  }
+  function isOwnAppPromo(a,promos){
+    if(!a)return false;
+    const identity=promoIdentity(a.url||a.affiliateURL||a.affiliateUrl);
+    if(!identity)return false;
+    if(OWN_PACKAGES.some(id=>identity==='play:'+id)||OWN_APPLE_IDS.some(id=>identity==='apple:'+id))return true;
+    return promos.some(app=>app&&(promoIdentity(app.storeUrl)===identity||
+      (app.package&&identity==='play:'+app.package)));
   }
   function advert(c,a){
     const url=safeURL(a.url||a.affiliateURL||a.affiliateUrl);if(!url||!a.id)return null;
@@ -483,12 +489,13 @@
   }
   let selectedOffer='';
   function offersCarousel(c,items){
-    const list=items.filter(a=>a.id&&safeURL(a.url||a.affiliateURL||a.affiliateUrl));
+    const list=items.filter(a=>a&&a.id&&safeURL(a.url||a.affiliateURL||a.affiliateUrl));
     if(!list.length)return null;
     const root=el('section','offerGrid'),slot=el('div','offerSlot');
     root.append(slot);
     const many=list.length>1,dots=[];
-    let index=Math.floor(Math.random()*list.length);
+    const previousIndex=list.findIndex(a=>a.id===selectedOffer);
+    let index=previousIndex>=0?previousIndex:Math.floor(Math.random()*list.length);
     function show(i){
       index=(i+list.length)%list.length;selectedOffer=list[index].id;
       slot.replaceChildren(advert(c,list[index]));
@@ -535,13 +542,15 @@
       // separate sections: PR first, recommended apps below it.
       // Affiliate ads appear only for confirmed free users, and our
       // own app promos never mix into the PR carousel.
-      if(c.entitlementState==='free'){
-        const ads=(typeof c.appliedAds==='function'?c.appliedAds():[]).filter(a=>!isOwnAppPromo(a));
+      const rawPromos=typeof c.appsPromos==='function'?c.appsPromos():[];
+      const promos=Array.isArray(rawPromos)?rawPromos.filter(Boolean):[];
+      if(c.entitlementState==='free'&&!c.paid){
+        const rows=typeof c.appliedAds==='function'?c.appliedAds():[];
+        const ads=Array.isArray(rows)?rows.filter(a=>a&&!isOwnAppPromo(a,promos)):[];
         if(Array.isArray(ads)&&ads.length){
           const carousel=offersCarousel(c,ads);if(carousel)page.append(carousel);
         }
       }
-      const promos=typeof c.appsPromos==='function'?c.appsPromos():[];
       if(Array.isArray(promos)&&promos.length){
         const section=el('section','appsPromoSection');
         section.append(el('h2','',tr(c,'recommendedApps')));
@@ -589,7 +598,7 @@
     style();observer?.disconnect();observer=null;active=c;liveCanvas=null;lastPaint='';
     if(page!==mountedPage||!rewardLive?.balance?.isConnected){displayedAds.clear()}
     rewardLive=null;mountedPage=page;
-    if(page==='home')mountedHome(host,c);else if(page==='rewards'||page==='reward'){mountedPage='rewards';mountedRewards(host,c)}
+    if(page==='home'){selectedOffer='';mountedHome(host,c);}else if(page==='rewards'||page==='reward'){mountedPage='rewards';mountedRewards(host,c)}
   }
   window.Life={awardName,awardIcon,celebrateAngel,render,tick,screenshot,rewardScreenshot,share,trophies,editGoal};
 })();

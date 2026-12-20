@@ -228,3 +228,13 @@ dialog::backdrop {background:#1a2b2559}
 .trophyList .goalCard {justify-items:center}
 .postAward .awardIcon {width:32px;max-width:100%}
 .appsPromoSection{margin-top:16px}.appsPromoSection h2{margin:0 0 8px;font-size:1rem}
+
+/* Keep normal one-screen layouts. Only overflow within main may scroll
+   when the device is short or the server adds more recommendations. */
+#main[data-page=settings],#main[data-page=rewards] {overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none}
+.rewards>.balance,.rewards>.goalCard,.rewards>.appsPromoSection,.settings>.menuGroup {flex-shrink:0}
+.rewards>.offerGrid {min-height:min-content;grid-template-rows:minmax(min-content,1fr) auto}
+.rewards .offerSlot .offer {max-height:none}
+@media(orientation:landscape) and (max-height:580px){
+  .rewards>.offerGrid,.rewards>.appsPromoSection {grid-column:1/-1}
+}

@@ -478,7 +478,7 @@
       },'menuRow');
       d.act('deleteData',()=>{
         const r=dialog('deleteData');r.fields.append(el('p','',t('deleteDataConfirm')));
-        r.act('delete',async()=>{await ctx.reset();r.close();ctx.rerender?.();});
+        r.act('delete',async()=>{if(await ctx.reset()===false){r.message.textContent=t('deleteFailed');return}r.close();ctx.rerender?.();});
       },'menuRow');
       if(ctx.hasPreviousBackup?.()){
         d.act('undoRestore',()=>{

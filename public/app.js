@@ -94,10 +94,19 @@
   entitlement=clean;
   try{localStorage.setItem(EK,JSON.stringify(clean))}catch{}
   try{cap().Preferences?.set({key:EK,value:JSON.stringify(clean)})}catch{}
-  if(changed&&!needsSetup)render();
+  // Update the confirmed state before rendering. Otherwise a rewards
+  // render triggered by a purchase still sees the previous ad eligibility.
+  const stateChanged=gen!=null&&confirmEntitlementState();
+  if((changed||stateChanged)&&!needsSetup&&!dataBusy())render();
   return true;
  }
- function confirmEntitlementState(){const next=paid()?'paid':'free';if(entitlementState!==next){entitlementState=next;try{if(next==='free'){preloadAppOpen()}else{cancelAppOpenLoadRetry();closeAppOpenWindow()}updateBanner()}catch{}}}
+ function confirmEntitlementState(){
+  const next=paid()?'paid':'free';
+  if(entitlementState===next)return false;
+  entitlementState=next;
+  try{if(next==='free'){preloadAppOpen()}else{cancelAppOpenLoadRetry();closeAppOpenWindow()}updateBanner()}catch{}
+  return true;
+ }
  function billing(){
   const rc=cap().Purchases;
   const rcKey=(()=>{const k=storeCfg().revenueCatApiKey;if(typeof k==='string')return k;const platform=globalThis.Capacitor?.getPlatform?.()||'android';return k?.[platform]||''})();
@@ -161,7 +170,7 @@
   try{
    await billingInit();
    const next=await b.getEntitlement();
-   if(setEntitlement(next,gen))confirmEntitlementState();
+   setEntitlement(next,gen);
   }catch{
    if(gen===entitlementGen)scheduleEntitlementRetry();
   }
@@ -240,7 +249,7 @@
    lastPurchaseOutcome={kind:'support',productId:watcher.productId,status:'success',transactionId:tx,at:Date.now()};
    notify(t('supportThanks'));if(!needsSetup)render();return;
   }
-  try{if(applyEntitlement(e))confirmEntitlementState()}catch{return}
+  try{applyEntitlement(e)}catch{return}
   await refreshEntitlement();
   if(watcher.kind==='restore'){
    lastPurchaseOutcome={kind:'restore',productId:'',status:'success',transactionId:'',at:Date.now()};
@@ -302,7 +311,7 @@
      catch(error){finish({status:error?.message==='cancelled'?'cancelled':'failed'});return}
     }else{
      let applied=false;
-     try{applied=applyEntitlement(e);if(applied)confirmEntitlementState()}catch{}
+     try{applied=applyEntitlement(e)}catch{}
      if(state.kind==='restore'&&applied){finish({status:'success'});return}
      if(state.kind!=='restore'&&entitlementConfirms(state.kind,state.startedAt)){finish({status:'success'});return}
     }
@@ -386,7 +395,7 @@
     lastPurchaseOutcome={kind,productId,status:'success',transactionId:tx,at:Date.now()};
     return {...entitlement,supportVerified:true,transactionId:tx,productId};
    }
-   if(applyEntitlement(e))confirmEntitlementState();
+   applyEntitlement(e);
    if(!entitlementConfirms(kind,startedAt)){
     await refreshEntitlement();
     if(!entitlementConfirms(kind,startedAt)){
@@ -422,7 +431,7 @@
     startPurchaseConfirmation({kind:'restore',productId:'',requestId,startedAt,rawPromise:Promise.resolve(e)});
     return {status:'verifying',kind:'restore',productId:''};
    }
-   if(applyEntitlement(e))confirmEntitlementState();
+   applyEntitlement(e);
    lastPurchaseOutcome={kind:'restore',productId:'',status:'success',transactionId:'',at:Date.now()};
    return entitlement;
   }finally{purchaseBusy=false;updateBanner()}
@@ -1170,9 +1179,12 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   const now=Date.now();
   const next={...s,lang:patch.lang,currency:patch.currency,start:patch.start,historyFirst:patch.start,rates:[{...patch.rate,at:patch.start,currency:patch.currency,fxFromPrev:1}]};
   const completed=Records.validated(next,now,langs);
-  s=completed;needsSetup=false;archiveCache={};statKey='';
+  const previous=s;
+  s=completed;archiveCache={};statKey='';
+  // Keep the wizard open if the very first durable save fails.
+  try{save()}catch(error){s=previous;statKey='';archiveCache={};throw error}
+  needsSetup=false;page='home';
   try{localStorage.setItem('hitoiki.setupDone','1')}catch{}
-  save();
   render();await refresh();
   billingInit();loadAffiliate();await requestNotifyPermission();scheduleAchievements();preloadAppOpen();
  }
@@ -1181,7 +1193,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  $('#dismiss').onclick=close;
  sheet.addEventListener?.('close',()=>naturalBreak('dialog'));
  async function api(){throw Error(t('networkError'))}
- async function refresh(){lastRefresh=Date.now();opened=true;render()}
+ async function refresh(){lastRefresh=Date.now();opened=true;if(needsSetup)return;render();if(page==='rewards')refreshAppsPromos()}
  function scene(){
   const c=conf().catalog,h=new Date().getHours(),phase=h<5||h>=19?'night':h<10?'morning':h<16?'day':'evening';
   const bgMode=s.bgMode||(s.pinned==='custom'?'photo':s.pinned?'scene':'auto');
@@ -1196,9 +1208,49 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   if(statKey!==key){clockStats=Records.stats(s,now,archiveCache);statKey=key}
   return clockStats
  }
- let affiliateItems=[];try{affiliateItems=JSON.parse(localStorage.getItem('hitoiki.affiliate')||'[]')}catch{}
- function eligibleAds(){return Array.isArray(affiliateItems)?affiliateItems:[]}
- async function loadAffiliate(){try{const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});if(!r.ok)return;const j=await r.json();const items=Array.isArray(j)?j:(j.items||[]);affiliateItems=items.filter(a=>a&&a.id&&(a.url||a.affiliateURL));localStorage.setItem('hitoiki.affiliate',JSON.stringify(affiliateItems));if(page==='rewards')render()}catch{}}
+ // Validate cached and downloaded ads identically. A bad row must not
+ // prevent the goal and recommendations from rendering.
+ function normalizeAffiliate(payload){
+  const rows=Array.isArray(payload)?payload:payload?.items;
+  if(!Array.isArray(rows)||rows.length>500)throw Error('invalid-affiliate');
+  const result=[],seen=new Set();
+  for(const row of rows){
+   if(!row||typeof row!=='object'||Array.isArray(row)||row.enabled===false)continue;
+   const id=(typeof row.id==='string'||typeof row.id==='number')?String(row.id).trim():'';
+   const url=promoURL(row.url)||promoURL(row.affiliateURL)||promoURL(row.affiliateUrl);
+   if(!id||id.length>160||!url||seen.has(id))continue;
+   seen.add(id);
+   const clean={id,url};
+   // Keep only the scalar fields actually consumed by Life. In particular,
+   // arbitrary objects from corrupted JSON must never reach DOM coercion.
+   for(const key of ['title','productName','product','description','format','buttonText','button','priceSource']){
+    if(typeof row[key]==='string')clean[key]=row[key].slice(0,1000);
+   }
+   if(typeof row.currency==='string'&&/^[A-Z]{3}$/.test(row.currency))clean.currency=row.currency;
+   if(typeof row.price==='number'&&Number.isFinite(row.price)||typeof row.price==='string'&&row.price.length<=80)clean.price=row.price;
+   for(const key of ['image','imageURL','imageUrl']){
+    const value=row[key];
+    if(typeof value==='string'&&(promoURL(value)||value.length<2200000&&/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(value)))clean[key]=value;
+   }
+   result.push(clean);
+  }
+  return result;
+ }
+ let affiliateItems=[];try{affiliateItems=normalizeAffiliate(read('hitoiki.affiliate',[]))}catch{}
+ function eligibleAds(){return affiliateItems}
+ async function loadAffiliate(){
+  const generation=appsPromoGeneration;
+  try{
+   const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});
+   if(!r.ok)return;
+   const items=normalizeAffiliate(await r.json());
+   if(generation!==appsPromoGeneration||dataBusy()||needsSetup)return;
+   const changed=JSON.stringify(affiliateItems)!==JSON.stringify(items);
+   affiliateItems=items;
+   try{localStorage.setItem('hitoiki.affiliate',JSON.stringify(items))}catch{}
+   if(changed&&page==='rewards')render();
+  }catch{}
+ }
  const APPS_PROMO_URL='https://abc-fukuoka.github.io/apps-promo.json';
  const APPS_PROMO_CACHE='hitoiki.apps-promo';
  const APPS_PROMO_PACKAGE='jp.abc.hitoiki';
@@ -1257,9 +1309,11 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(Error('apps-promo-timeout'))},APPS_PROMO_TIMEOUT_MS)});
     const items=await Promise.race([network,timeout]);
     if(generation!==appsPromoGeneration||dataBusy())return appsPromos();
+    const changed=JSON.stringify(appsPromoItems)!==JSON.stringify(items);
     appsPromoItems=items;
     // An empty server list is intentional and must remain empty offline.
     try{localStorage.setItem(APPS_PROMO_CACHE,JSON.stringify({version:1,source:APPS_PROMO_URL,apps:items}))}catch{}
+    if(changed&&page==='rewards'&&!needsSetup)render();
    }catch{/* Keep the last valid list, or the bundled PhotoClean fallback. */}
    finally{if(timer!==null)clearTimeout(timer);if(appsPromoAbort===controller)appsPromoAbort=null}
    return appsPromos();
@@ -1568,12 +1622,13 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
     // the current data and never present setup over records that
     // may still exist. The lock is released by finally, after the
     // notification and render below, so nothing writes in between.
-    notify(t('backup'));
+    notify(t('deleteFailed'));
     render();
-    return;
+    return false;
    }
    prefPreviousKnown=false;affiliateItems=[];appsPromoItems=normalizeAppsPromos({apps:APPS_PROMO_DEFAULT});appsPromoAttemptAt=0;
    s=Records.fresh(Date.now(),detect());needsSetup=true;statKey='';archiveCache={};visibleSeconds=0;videoShown=false;videoReady=false;videoAttempts=0;updateBanner();showSetup();
+   return true;
   }finally{resetting=false}
  }
  function lockedRecord(action){
@@ -1595,7 +1650,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   document.body.dataset.font=s.font==='arial'?'arial':'normal';main.dataset.page=page;const ctx=context();
   $('.title').textContent=t(page==='home'?'appName':page==='board'?'boardTitle':page);
   $('#brand').style.visibility=page==='home'?'visible':'hidden';const b=$('#share');b.style.visibility=page==='home'&&conf().sharing!==false&&conf().share!==false?'visible':'hidden';b.innerHTML=ico('share');b.setAttribute('aria-label',t('share'));b.onclick=()=>Life.share(context());
-  const nav=$('.bottomNav');nav.replaceChildren();for(const k of ['home','rewards','settings']){const btn=document.createElement('button');btn.innerHTML=ico(k);const label=document.createElement('span');label.textContent=t(k);btn.append(label);if(page===k)btn.setAttribute('aria-current','page');btn.onclick=()=>{if(page!==k){page=k;render();if(k==='rewards'||Date.now()-lastRefresh>60000)refresh();naturalBreak('nav')}};nav.append(btn)}
+  const nav=$('.bottomNav');nav.hidden=false;nav.replaceChildren();for(const k of ['home','rewards','settings']){const btn=document.createElement('button');btn.innerHTML=ico(k);const label=document.createElement('span');label.textContent=t(k);btn.append(label);if(page===k)btn.setAttribute('aria-current','page');btn.onclick=()=>{if(page!==k){page=k;render();if(k==='rewards'||Date.now()-lastRefresh>60000)refresh();naturalBreak('nav')}};nav.append(btn)}
   updateBanner();
   if(page==='home'||page==='rewards')Life.render(main,page,ctx);else Settings.render(main,ctx);
   sceneKey=ctx.sceneURL;
@@ -1651,6 +1706,8 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    document.documentElement.lang=s.lang;
    $('.title').textContent=t('appName');
    $('#share').hidden=true;
+   $('.bottomNav').hidden=true;
+   $('.appHead').hidden=false;
    Settings.onboard(main,{s,languagePreferences:navigator.languages,complete:async patch=>{
     await finishSetup(patch);$('#share').hidden=false;
    }});
