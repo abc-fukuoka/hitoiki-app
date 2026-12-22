@@ -4,7 +4,7 @@
 (()=>{
  const APP='jp.abc.hitoiki', MAX=262144, LEASE=60000;
  const normalize=value=>typeof value==='string'?value.trim().toUpperCase():'';
- const validCode=value=>/^MUSE-[A-F0-9]{32}$/.test(value);
+ const validCode=value=>/^ABC-[A-F0-9]{32}$/.test(value);
  const date=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value?Date.parse(value):NaN;
  async function hash(code){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code))),x=>x.toString(16).padStart(2,'0')).join('')}
  function registry(raw){

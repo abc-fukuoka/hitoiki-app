@@ -523,7 +523,7 @@
       status.setAttribute('role','status');
       const show=()=>{const next=inviteLabel(ctx.inviteNow?.());if(status.textContent!==next){if(d.message.textContent===status.textContent)d.message.textContent='';status.textContent=next}};
       const input=el('input');input.type='password';input.autocomplete='off';input.spellcheck=false;input.maxLength=64;
-      input.placeholder='MUSE-…';input.setAttribute('aria-label',t('inviteCode'));
+      input.placeholder='ABC-…';input.setAttribute('aria-label',t('inviteCode'));
       const form=el('form','stack');form.append(field(t('inviteCode'),input));
       const submit=el('button','primary',t('inviteApply'));submit.type='submit';form.append(submit);
       const refresh=control(t('inviteCheck'),async()=>{submit.disabled=true;try{await ctx.refreshInvite?.();show();buttons()}finally{submit.disabled=false}},'soft');

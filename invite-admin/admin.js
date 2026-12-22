@@ -75,7 +75,7 @@
    if(!apps.length||apps.some(a=>! /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(a)))throw Error('アプリIDが正しくありません。');
    if(data.codes.length>=1000)throw Error('上限1000件に達しました。');
    const now=Date.now(),end=expires($('type').value,Number($('amount').value),$('end').value,now);
-   const code='MUSE-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+   const code='ABC-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
    const r={id:crypto.randomUUID(),hash:await HitoikiInvite.hash(code),enabled:true,apps,type:end?'fixed':'lifetime',issuedAt:new Date(now).toISOString(),expiresAt:end};
    const next={...data,codes:[...data.codes,r]};HitoikiInvite.registry(JSON.stringify(next));data=next;dirty=true;
    $('plain').textContent=code;$('newCode').hidden=false;render();status('コードを発行しました。書き出して会社サイトに公開してください。');

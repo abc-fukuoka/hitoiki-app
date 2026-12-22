@@ -45,7 +45,7 @@ public class HitoikiInvitePlugin extends Plugin {
             .setKeySize(256).build());
         return gen.generateKey();
     }
-    private boolean valid(String code) { return code != null && code.matches("MUSE-[A-F0-9]{32}"); }
+    private boolean valid(String code) { return code != null && code.matches("ABC-[A-F0-9]{32}"); }
     @PluginMethod
     public synchronized void loadCode(PluginCall call) {
         try {

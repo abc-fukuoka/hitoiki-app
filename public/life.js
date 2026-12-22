@@ -126,8 +126,10 @@
     const s=c.stats,sec=Math.max(0,Math.floor(s.seconds)),days=Math.floor(sec/86400);
     g.shadowColor='rgba(15,35,36,.88)';g.shadowBlur=6;
     fit(g,'―  '+tr(c,'streak')+'  ―',w/2,hero*.10,w-40,18,'#fff');
-    const daylight=String(days);numberText(g,daylight,w/2,hero*.36,w*.43,Math.min(hero*.40,92),'#fff');
-    fit(g,tr(c,'days'),w*.5+Math.min(84,daylight.length*15+18),hero*.42,54,20,'#fff');
+    const daylight=String(days),daySize=Math.min(hero*.40,92);numberText(g,daylight,w/2,hero*.36,w*.43,daySize,'#fff');
+    g.font='750 '+daySize+'px '+(document.body.dataset.font==='arial'?'Arial,sans-serif':'system-ui,sans-serif');
+    const dayW=Math.min(w*.43,g.measureText(daylight).width);
+    fit(g,tr(c,'days'),w/2+dayW/2+16,hero*.42,54,20,'#fff');
     const clock=[Math.floor(sec/3600)%24,Math.floor(sec/60)%60,sec%60].map(pad2).join(':');
     numberText(g,clock,240,hero*.62,230,Math.min(hero*.16,35),'#fff');
     fit(g,'♛  '+tr(c,'best')+'  '+period(c,s.best),240,hero*.848,378,16,'#fff',750);

@@ -5,7 +5,7 @@ const root=path.join(__dirname,'..');
 const runtime=vm.createContext({crypto:require('node:crypto').webcrypto,TextEncoder,setTimeout,clearTimeout,performance});
 for(const file of ['public/invite.js','invite-admin/admin.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),runtime);
 const I=runtime.HitoikiInvite,A=runtime.InviteAdmin;
-const CODE='MUSE-'+ 'AB'.repeat(16),OTHER='MUSE-'+'CD'.repeat(16),NOW=Date.parse('2026-12-22T10:00:00.000Z');
+const CODE='ABC-'+ 'AB'.repeat(16),OTHER='ABC-'+'CD'.repeat(16),NOW=Date.parse('2026-12-22T10:00:00.000Z');
 const app='jp.abc.hitoiki';
 async function row(code=CODE,patch={}){return {id:'test-'+code.slice(-4),hash:await I.hash(code),enabled:true,apps:[app],type:'lifetime',issuedAt:new Date(NOW-1000).toISOString(),expiresAt:null,...patch}}
 const doc=(...codes)=>JSON.stringify({schemaVersion:1,algorithm:'SHA-256',codes});

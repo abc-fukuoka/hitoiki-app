@@ -3,7 +3,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const ROOT=path.resolve(__dirname,'..'),CODE='MUSE-'+'A1'.repeat(16),TIMED='MUSE-'+'B2'.repeat(16);
+const ROOT=path.resolve(__dirname,'..'),CODE='ABC-'+'A1'.repeat(16),TIMED='ABC-'+'B2'.repeat(16);
 const digest=c=>crypto.createHash('sha256').update(c).digest('hex');
 const row=(code,over={})=>({id:'test-'+code.slice(-4),hash:digest(code),enabled:true,apps:['jp.abc.hitoiki'],type:'lifetime',issuedAt:'2026-01-01T00:00:00.000Z',expiresAt:null,...over});
 const doc=codes=>({schemaVersion:1,algorithm:'SHA-256',codes});
