@@ -13,7 +13,8 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "store-config:release": "node scripts/write-store-config.mjs --release && node scripts/verify-store-config.mjs",
-    "store-config:verify": "node scripts/verify-store-config.mjs"
+    "store-config:verify": "node scripts/verify-store-config.mjs",
+    "test": "node scripts/test-all.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -61,7 +62,8 @@
     "typescript": "5.9.3",
     "vinext": "1.0.0-beta.5",
     "vite": "8.0.13",
-    "wrangler": "4.92.0"
+    "wrangler": "4.92.0",
+    "playwright": "1.62.1"
   },
   "type": "module",
   "overrides": {

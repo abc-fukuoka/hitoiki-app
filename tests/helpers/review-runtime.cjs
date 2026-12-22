@@ -40,14 +40,14 @@ async function browser(opts={}){
   location:{origin:'capacitor://localhost'},sceneNames:['One'],structuredClone,URL,Intl,Blob,Date:FakeDate,
   fetch:opts.fetch|| (async()=>{throw new Error('offline')}),
   setTimeout:setTimeoutFake,clearTimeout:clearTimeoutFake,setInterval(fn,delay){if(delay===1000)app.tick=fn;return 0},clearInterval(){},
-  crypto:require('node:crypto').webcrypto,TextEncoder,
+  crypto:require('node:crypto').webcrypto,TextEncoder,performance:{now:()=>fakeNow},
   Capacitor:opts.capacitor||undefined,
   Life:{render:(_,page,ctx)=>{app.ctx=ctx;app.page=page;app.events.push('render')},tick(){},share(){},screenshot:async()=>{},rewardScreenshot:async()=>{},celebrateAngel(){},awardName:k=>k},
   Settings:{onboard:(_,context)=>{app.setup=context},render:(_,ctx)=>{app.settingsCtx=ctx}}
  });
  const sync=async()=>{for(let i=0;i<15;i++)await new Promise(r=>setImmediate(r))};
  function load(name){vm.runInContext(fs.readFileSync(path.join(process.env.REVIEW_SOURCE||path.resolve(__dirname,'../../public'),name),'utf8'),runtime)}
- load('i18n.js');load('records.js');load('store-config.js');
+ load('i18n.js');load('records.js');load('store-config.js');load('invite.js');
  const at=fakeNow-(opts.daysAgo||0)*86400000-(opts.hoursAgo||0)*3600000;
  local.setItem('hitoiki.records.2',vm.runInContext(`JSON.stringify(Records.fresh(${at},'ja'))`,runtime));
  if(opts.seed)opts.seed(local,at);

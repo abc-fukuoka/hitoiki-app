@@ -118,8 +118,9 @@ test('prepare-android: production guard passes with matching production config',
   fs.writeFileSync(path.join(dir, 'native', 'android', 'gradlew'), '');
   fs.writeFileSync(path.join(dir, 'native', 'android-custom', 'HitoikiMediaPlugin.java'), 'class HitoikiMediaPlugin {}');
   fs.writeFileSync(path.join(dir, 'native', 'android-custom', 'HitoikiAppOpenPlugin.java'), 'class HitoikiAppOpenPlugin {}');
+  fs.copyFileSync(path.join(root,'native','android-custom','HitoikiInvitePlugin.java'),path.join(dir,'native','android-custom','HitoikiInvitePlugin.java'));
   fs.writeFileSync(path.join(appDir, 'src', 'main', 'AndroidManifest.xml'), '<manifest><application android:allowBackup="true"></application></manifest>');
-  fs.writeFileSync(path.join(appDir, 'build.gradle'), 'android {\n    buildTypes {\n        release {\n            minifyEnabled false\n        }\n    }\n}\n');
+  fs.writeFileSync(path.join(appDir, 'build.gradle'), 'android {\n    defaultConfig { versionCode 12 }\n    buildTypes {\n        release {\n            minifyEnabled false\n        }\n    }\n}\n');
   const result = run(dir, 'prepare-android.mjs', {
     ADMOB_PRODUCTION: '1',
     ADMOB_ANDROID_APP_ID: ANDROID_PROD.ADMOB_ANDROID_APP_ID,
@@ -130,6 +131,10 @@ test('prepare-android: production guard passes with matching production config',
   const javaDir = path.join(appDir, 'src', 'main', 'java', 'jp', 'abc', 'hitoiki');
   assert.equal(fs.existsSync(path.join(javaDir, 'HitoikiAppOpenPlugin.java')), true, 'App Open plugin is copied into the Android project');
   assert.match(fs.readFileSync(path.join(javaDir, 'MainActivity.java'), 'utf8'), /registerPlugin\(HitoikiAppOpenPlugin\.class\)/, 'App Open plugin is registered');
+  assert.ok(fs.existsSync(path.join(javaDir,'HitoikiInvitePlugin.java')));
+  assert.match(fs.readFileSync(path.join(javaDir,'MainActivity.java'),'utf8'),/registerPlugin\(HitoikiInvitePlugin\.class\)/);
+  assert.match(fs.readFileSync(path.join(appDir,'build.gradle'),'utf8'),/versionCode 13/);
+  assert.match(manifest,/android:allowBackup="false"/);
   assert.match(fs.readFileSync(path.join(appDir, 'build.gradle'), 'utf8'), /play-services-ads/, 'the Ads SDK dependency is declared for the App Open plugin');
 });
 

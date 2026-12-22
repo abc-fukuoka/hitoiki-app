@@ -63,6 +63,7 @@ if (!existsSync(join(androidDir, 'gradlew'))) {
 mkdirSync(javaDir, { recursive: true });
 copyFileSync(join(nativeDir, 'android-custom/HitoikiMediaPlugin.java'), join(javaDir, 'HitoikiMediaPlugin.java'));
 copyFileSync(join(nativeDir, 'android-custom/HitoikiAppOpenPlugin.java'), join(javaDir, 'HitoikiAppOpenPlugin.java'));
+copyFileSync(join(nativeDir, 'android-custom/HitoikiInvitePlugin.java'), join(javaDir, 'HitoikiInvitePlugin.java'));
 writeFileSync(join(javaDir, 'MainActivity.java'), `package jp.abc.hitoiki;
 
 import android.os.Bundle;
@@ -73,6 +74,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(HitoikiMediaPlugin.class);
+        registerPlugin(HitoikiInvitePlugin.class);
         registerPlugin(HitoikiAppOpenPlugin.class);
         super.onCreate(savedInstanceState);
     }
@@ -93,7 +95,7 @@ if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
 } else {
   manifest = manifest.replace(/android:value="ca-app-pub-[^"]*"/, `android:value="${admobAppId}"`);
 }
-for (const perm of ['android.permission.POST_NOTIFICATIONS', 'com.google.android.gms.permission.AD_ID']) {
+for (const perm of ['android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS', 'com.google.android.gms.permission.AD_ID']) {
   if (!manifest.includes(perm)) {
     manifest = manifest.replace('</manifest>', `    <uses-permission android:name="${perm}" />\n</manifest>`);
   }
@@ -205,6 +207,6 @@ if (existsSync(varsPath)) {
 const bgPath = join(androidDir, "app", "build.gradle");
 if (existsSync(bgPath)) {
   let bg = readFileSync(bgPath, "utf8");
-  bg = bg.replace(/versionCode\s+\d+/, "versionCode 12");
+  bg = bg.replace(/versionCode\s+\d+/, "versionCode 13");
   writeFileSync(bgPath, bg);
 }

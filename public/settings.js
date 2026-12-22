@@ -447,6 +447,7 @@
         d.act('plan',()=>plan(),'menuRow');
       }
       saveBtn=d.act('save',async()=>{
+        if(ctx.paid&&ctx.paidNow&&!ctx.paidNow()){d.message.textContent=t('paidBackground');return}
         if(!ctx.paid){
           // Free plan: keep the registered photo and background choice untouched.
           await d.save({pinned:s.pinned,pinnedPhoto:s.pinnedPhoto||'',favorites:[...fav]});
@@ -510,7 +511,47 @@
       }
       d.fields.append(menuRow('contact',contact,'✉'));
     }
+    function inviteLabel(value){
+      if(value?.active||value?.status==='active'){
+        if(value.type==='fixed')return t('inviteUntil',{date:new Intl.DateTimeFormat(ctx.lang,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value.expiresAt))});
+        return t('inviteLifetime');
+      }
+      return t('invite_'+(value?.status||'none'));
+    }
+    function invitation(){
+      const d=dialog('inviteCode'),status=el('p','settingsStatus');
+      status.setAttribute('role','status');
+      const show=()=>{const next=inviteLabel(ctx.inviteNow?.());if(status.textContent!==next){if(d.message.textContent===status.textContent)d.message.textContent='';status.textContent=next}};
+      const input=el('input');input.type='password';input.autocomplete='off';input.spellcheck=false;input.maxLength=64;
+      input.placeholder='MUSE-…';input.setAttribute('aria-label',t('inviteCode'));
+      const form=el('form','stack');form.append(field(t('inviteCode'),input));
+      const submit=el('button','primary',t('inviteApply'));submit.type='submit';form.append(submit);
+      const refresh=control(t('inviteCheck'),async()=>{submit.disabled=true;try{await ctx.refreshInvite?.();show();buttons()}finally{submit.disabled=false}},'soft');
+      const remove=control(t('inviteRemove'),async()=>{
+        submit.disabled=true;refresh.disabled=true;
+        try{const r=await ctx.removeInvite?.();if(r?.status==='unavailable')d.message.textContent=inviteLabel(r);else{d.message.textContent='';show();remove.hidden=true}}finally{submit.disabled=false;refresh.disabled=false}
+      },'soft');
+      function buttons(){remove.hidden=!(ctx.inviteNow?.().stored||ctx.inviteNow?.().status==='unavailable')}
+      show();buttons();
+      form.onsubmit=async e=>{
+        e.preventDefault();if(submit.disabled)return;
+        submit.disabled=refresh.disabled=remove.disabled=true;
+        d.message.textContent=t('invite_checking');
+        const code=input.value;
+        input.value='';
+        try{
+          const r=await ctx.activateInvite?.(code)||{status:'unsupported'};
+          show();d.message.textContent=r.status==='active'?'':inviteLabel(r);buttons();
+        }catch{d.message.textContent=t('invite_unavailable')}
+        finally{submit.disabled=refresh.disabled=remove.disabled=false}
+      };
+      const unsupported=ctx.inviteNow?.().status==='unsupported';
+      if(unsupported){input.disabled=submit.disabled=refresh.disabled=true}
+      d.fields.append(status,form,refresh,remove,el('p','',t('inviteHelp')));
+      if(!unsupported){const timer=setInterval(()=>{if(d.node.open){show();buttons()}else clearInterval(timer)},1000);d.node.addEventListener('close',()=>clearInterval(timer),{once:true})}
+    }
     function planLabel(){
+      if(ctx.inviteNow?.().active&&!ctx.entitlement?.lifetime)return t('inviteCode');
       if(ctx.plan==='lifetime')return t('lifetime');
       if(ctx.plan==='monthly')return t('monthly');
       return t('free');
@@ -524,6 +565,7 @@
       const dateText=ms=>new Intl.DateTimeFormat(ctx.lang,{dateStyle:'medium'}).format(new Date(ms));
       const monthlyActive=()=>!!local.entitlement?.monthlyActive;
       function localPlanLabel(){
+        if(ctx.inviteNow?.().active&&!local.entitlement?.lifetime)return t('inviteCode');
         if(local.plan==='lifetime')return t('lifetime');
         if(local.plan==='monthly')return t('monthly');
         return t('free');
@@ -532,6 +574,7 @@
         let text=t('currentPlan')+': '+localPlanLabel();
         const until=local.entitlement?.monthlyExpiresAt||local.entitlement?.expiresAt;
         if(monthlyActive()&&until)text+=' · '+t('planUntil',{date:dateText(until)});
+        if(ctx.inviteNow?.().active)text+=' · '+inviteLabel(ctx.inviteNow());
         status.textContent=text;
       }
       showStatus();
@@ -561,7 +604,7 @@
       function setBusy(v){busy=v;applyBusy()}
       function applyEntitlement(ent){
         if(!ent)return;
-        local.plan=ent.plan||local.plan;
+        local.plan=ctx.inviteNow?.().active?'lifetime':ent.plan||local.plan;
         local.entitlement=ent;
         showStatus();build();renderManage();
       }
@@ -716,7 +759,7 @@
         // purchase, expiry or refund during the session is reflected.
         // Show for every paid user so a lingering monthly subscription
         // always keeps its cancellation route, whatever the current plan.
-        if(local.plan==='free'&&!monthlyActive())return;
+        if(local.plan==='free'&&!monthlyActive()||ctx.inviteNow?.().active&&!monthlyActive()&&!local.entitlement?.lifetime)return;
         const b=control(t('manageSubscription'),()=>{
           const platform=globalThis.Capacitor?.getPlatform?.();
           const url=platform==='ios'?'https://apps.apple.com/account/subscriptions':'https://play.google.com/store/account/subscriptions';
@@ -754,11 +797,13 @@
       d.fields.append(manageSlot);
       renderManage();
       ctx.refreshEntitlement?.().then(ent=>applyEntitlement(ent)).catch(()=>{});
+      if(ctx.inviteNow?.().stored){const signature=()=>{const v=ctx.inviteNow();return [v.active,v.status,v.type,v.expiresAt].join('|')};let previous=signature();const timer=setInterval(()=>{if(!d.node.open){clearInterval(timer);return}const next=signature();if(next!==previous){previous=next;applyEntitlement(ctx.entitlementNow?.()||local.entitlement)}},1000);d.node.addEventListener('close',()=>clearInterval(timer),{once:true})}
       if(ctx.purchaseVerifying?.()){if(ctx.purchaseKind?.()==='restore')observeRestore();else observePurchase(null,'purchaseThanks')}
     }
     const locale=group();locale.append(menuRow('language',language,'🌐',names[languages.indexOf(ctx.lang)]),menuRow('currency',currency,'¤',s.currency));
     const record=group();record.append(menuRow('recordSettings',records,'◷'),menuRow('best',bestEdit,'♛'),menuRow('notifications',alerts,'♧'),menuRow('background',()=>scenery(false),'▧'));
     const planGroup=group();planGroup.append(menuRow('plan',plan,'♛',planLabel()));
+    if(ctx.inviteNow)planGroup.append(menuRow('inviteCode',invitation,'✉',ctx.inviteNow().active?t('inviteActive'):''));
     const other=group();
     recommendedRow=menuRow('recommendedApps',recommendations,'▦',promoSummary(readPromos()));
     recommendedRow.className+=' recommendedAppsRow';updatePromoSummary();

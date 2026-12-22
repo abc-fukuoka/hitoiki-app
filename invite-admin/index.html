@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>招待コード管理</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;background:#f7f8fa;color:#172d34;margin:0;padding:24px}main{max-width:920px;margin:auto}h1{font-size:27px;margin-top:0}h2{font-size:19px}section{background:white;border:1px solid #dce4e7;border-radius:14px;padding:20px;margin:16px 0}label{display:block;font-weight:600;margin:12px 0 5px}input,select,button{font:inherit;border:1px solid #abbabc;border-radius:8px;padding:10px;max-width:100%}input:not([type=file]),select{width:100%}button{cursor:pointer;background:#fff;color:#172d34;margin:4px 4px 4px 0}button:disabled{cursor:not-allowed;opacity:.5}.primary{background:#14796b;color:white;border-color:#14796b;font-weight:650}.muted{font-size:14px;color:#475b60;line-height:1.6}.line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #e5eaeb;vertical-align:top}td{overflow-wrap:anywhere}td button{white-space:nowrap}output{display:block;overflow-wrap:anywhere;font-size:14px;color:#13554c}#plain{font-family:monospace;font-size:19px;user-select:all;word-break:break-all;background:#eef8f3;padding:12px;border-radius:8px}#status{line-height:1.6}fieldset{border:0;padding:0;margin:0}fieldset:disabled{opacity:.65}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>招待コード管理</h1>
+<p class="muted">ひと息貯金・PhotoClean・旅ぽけ・MatomeSave 共通。最新の公開JSONを読み込み、コードを発行・停止して書き出します。公開操作は会社サイトの管理者が別途行います。</p>
+<section><h2>1. 現在のコード一覧</h2><div class="line"><button id="load">会社サイトから読み込む</button><label for="file">JSONファイルを読み込む</label><input id="file" type="file" accept=".json,application/json"><button id="empty">初回のみ：空の一覧を作成</button></div><p id="status" role="status" aria-live="polite">未読み込み。既存データの上書きを防ぐため先に読み込んでください。</p></section>
+<section><h2>2. 新規発行</h2><form id="form"><fieldset id="fields" disabled>
+<label for="apps">対象アプリのパッケージID（改行またはカンマ区切り）</label><input id="apps" value="jp.abc.hitoiki" required placeholder="jp.abc.hitoiki, jp.abc.phototidy"><p class="muted">複数指定すると同じコードで複数アプリを対象にできます。正確なパッケージIDを指定します。</p>
+<label for="type">特典期間</label><select id="type"><option value="lifetime">一生無料（期限なし）</option><option value="days">期限付き：何日間</option><option value="months">期限付き：何か月間</option><option value="date">期限付き：指定日まで</option></select>
+<div id="duration" hidden><label id="amountLabel" for="amount">期間</label><input id="amount" type="number" min="1" max="3650" step="1" value="3"></div>
+<div id="endbox" hidden><label for="end">有効期限（日本時間、この日の23:59:59まで）</label><input id="end" type="date"></div>
+<p id="preview" class="muted"></p><button class="primary" type="submit">コードを発行</button></fieldset></form>
+<div id="newCode" hidden><p class="muted">このコードは今だけ表示されます。本人に安全な方法で渡してください。JSONには含まれません。</p><div id="plain"></div><button id="copy">コピー</button><button id="hide">表示を消す</button></div></section>
+<section><h2>3. 発行済みコード</h2><div class="scroll"><table><thead><tr><th>ID / ハッシュ先頭</th><th>対象アプリ</th><th>期限（JST）</th><th>状態</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></div><p class="muted">停止は公開JSONを更新するとアプリに反映されます。期限切れのコードを再発行する場合は新しいコードを作ってください。</p><button id="save" class="primary" disabled>invite-codes.json を書き出す</button></section>
+</main><script src="../public/invite.js"></script><script src="admin.js"></script></body></html>

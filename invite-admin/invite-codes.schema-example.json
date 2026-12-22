@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "algorithm": "SHA-256",
+  "codes": [
+    {
+      "id": "example-disabled-lifetime",
+      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "enabled": false,
+      "apps": ["jp.abc.hitoiki", "jp.abc.phototidy"],
+      "type": "lifetime",
+      "issuedAt": "2026-12-22T00:00:00.000Z",
+      "expiresAt": null
+    },
+    {
+      "id": "example-disabled-fixed",
+      "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "enabled": false,
+      "apps": ["jp.abc.hitoiki"],
+      "type": "fixed",
+      "issuedAt": "2026-12-22T00:00:00.000Z",
+      "expiresAt": "2027-03-22T00:00:00.000Z"
+    }
+  ]
+}

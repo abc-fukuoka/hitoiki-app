@@ -63,8 +63,23 @@
  // 'unknown' until a fetch succeeds this session; a failed fetch never
  // flips the state to free. Ads require the confirmed 'free' state.
  let entitlementState='unknown',entitlementGen=0,entitlementRetryTimer=null,lastEntitlementFetch=0;
- const paid=()=>entitlement.lifetime||(entitlement.monthlyActive&&entitlement.monthlyExpiresAt>Date.now());
- const planOf=()=>entitlement.lifetime?'lifetime':paid()?'monthly':'free';
+ // The current native build must not grant premium from editable WebView caches.
+ const storePaid=()=> (!cap().HitoikiInvite||storeConfirmed)&&(entitlement.lifetime||(entitlement.monthlyActive&&entitlement.monthlyExpiresAt>Date.now()));
+ let storeConfirmed=false,inviteChecked=!globalThis.HitoikiInvite||!cap().HitoikiInvite;
+ const invite=globalThis.HitoikiInvite?.create(cap().HitoikiInvite,status=>{
+  if(status.status!=='checking')inviteChecked=true;
+  confirmEntitlementState();
+  if(!needsSetup&&!dataBusy())render();
+ });
+ const inviteNow=()=>invite?.snapshot()||{status:'unsupported',active:false,stored:false};
+ const paid=()=>storePaid()||!!invite?.active();
+ const planOf=()=>invite?.active()||storePaid()&&entitlement.lifetime?'lifetime':storePaid()?'monthly':'free';
+ async function refreshInvite(){
+  if(!invite||!cap().HitoikiInvite)return inviteNow();
+  let result=await invite.refresh();
+  if(result.status==='checking'&&!document.hidden)result=await invite.refresh();
+  return result;
+ }
  // The retry timer is owned here: a fresh refresh supersedes a pending
  // retry, an applied result makes it unnecessary, and reset / page
  // hide cancel it outright. Scheduling always goes through
@@ -96,12 +111,13 @@
   try{cap().Preferences?.set({key:EK,value:JSON.stringify(clean)})}catch{}
   // Update the confirmed state before rendering. Otherwise a rewards
   // render triggered by a purchase still sees the previous ad eligibility.
+  if(gen!=null)storeConfirmed=true;
   const stateChanged=gen!=null&&confirmEntitlementState();
   if((changed||stateChanged)&&!needsSetup&&!dataBusy())render();
   return true;
  }
  function confirmEntitlementState(){
-  const next=paid()?'paid':'free';
+  const next=invite?.active()?'paid':!storeConfirmed||!inviteChecked?'unknown':storePaid()?'paid':'free';
   if(entitlementState===next)return false;
   entitlementState=next;
   try{if(next==='free'){preloadAppOpen()}else{cancelAppOpenLoadRetry();closeAppOpenWindow()}updateBanner()}catch{}
@@ -838,7 +854,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    // fetch: waiting for the fetch first eats into the short
    // launch window and the ad lands after it closes.
    preloadAppOpen();
-   await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
+   await Promise.race([Promise.all([refreshEntitlement(),refreshInvite()]),sleep(Math.max(0,deadline-Date.now()))]);
    // Keep waiting inside the window: consent or the load itself
    // can land a few seconds in, and a single early attempt would
    // miss an ad that becomes ready before the deadline.
@@ -866,8 +882,8 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    if(!appOpenWindowActive()||document.hidden||lastUserInteractionAt>returnedAt)return;
    // A cached free entitlement is enough to proceed; waiting for
    // a slow network refresh would eat the whole return window.
-   if(entitlementState==='free')refreshEntitlement();
-   else await Promise.race([refreshEntitlement(),sleep(Math.max(0,deadline-Date.now()))]);
+   if(entitlementState==='free'){refreshEntitlement();refreshInvite()}
+   else await Promise.race([Promise.all([refreshEntitlement(),refreshInvite()]),sleep(Math.max(0,deadline-Date.now()))]);
    if(entitlementState!=='free'||!appOpenWindowActive())return;
    const ok=await Promise.race([preloadAppOpen(),sleep(Math.max(0,deadline-Date.now())).then(()=>false)]);
    if(ok&&appOpenWindowActive()&&lastUserInteractionAt<=returnedAt)await maybeInterstitial('launch',{background:true,returnedAt});
@@ -1324,6 +1340,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  }
  async function changeSettings(patch){
   if(dataBusy())throw Error('busy');
+  if(cap().HitoikiInvite&&!paid()&&['pinned','pinnedPhoto','pinnedScene','bgMode','favorites'].some(k=>hasOwn(patch,k)&&JSON.stringify(patch[k])!==JSON.stringify(s[k])))throw Error('premium-required');
   const oldLang=s.lang,now=Date.now(),next=cloneData(s);
   for(const k of ['lang','currency','start','flags','pinned','pinnedPhoto','pinnedScene','bgMode','favorites','font'])if(hasOwn(patch,k))next[k]=patch[k];
   const currencyChanged=hasOwn(patch,'currency')&&patch.currency!==s.currency;
@@ -1638,7 +1655,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   };
   return run().catch(error=>{notify(t('backup'));throw error});
  }
- function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),plan:planOf(),entitlement:{...entitlement},entitlementState,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,appsPromos,refreshAppsPromos,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,appOpenErrorMessage,appOpenLastLoadError,appOpenLastLoadErrorMessage,appOpenLastShownAt,appOpenShowError,appOpenShowErrorMessage,appOpenBlock,appOpenRetryDelayMs,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
+ function context(){return {s,stats:snapshot(),lang:s.lang,t,money,api,dialog,close,notify,rerender:render,save,config:conf(),paid:paid(),paidNow:paid,plan:planOf(),entitlement:{...entitlement},entitlementState,inviteNow,activateInvite:code=>invite?invite.activate(code):Promise.resolve({status:'unsupported'}),removeInvite:()=>invite?invite.remove():Promise.resolve({status:'unsupported'}),refreshInvite,purchaseVerifying:()=>purchasePendingCheck,purchaseKind:()=>purchaseConfirm?purchaseConfirm.kind:null,purchaseOutcome:()=>lastPurchaseOutcome?{...lastPurchaseOutcome}:null,naturalBreak,entitlementNow:()=>({...entitlement}),setOwnerPlan:null,linkOwnerDevice:null,ownerDevice:false,sceneURL:scene(),smoke:()=>lockedRecord(smoke).catch(()=>{}),undo:()=>lockedRecord(undo).catch(()=>{}),setGoal:g=>lockedRecord(()=>setGoal(g)),appliedAds:eligibleAds,shared:afterShare,days:Math.floor(snapshot().seconds/86400),screenshot:()=>Life.screenshot(context()),rewardScreenshot:()=>Life.rewardScreenshot(context()),changeSettings,appsPromos,refreshAppsPromos,backup,restore,reset,requestNotifyPermission,supportEmail:SUPPORT_EMAIL,storeCfg:storeCfg(),billingAvailable:!!billing(),getProducts,purchase,restorePurchases,refreshEntitlement,restorePrevious,hasPreviousBackup,adsAvailable:!!adsPlugin(),adDebug:()=>({consentOk,appOpenReady,appOpenState,appOpenError,appOpenErrorMessage,appOpenLastLoadError,appOpenLastLoadErrorMessage,appOpenLastShownAt,appOpenShowError,appOpenShowErrorMessage,appOpenBlock,appOpenRetryDelayMs,formGuard:formCrashGuardActive(),appOpenGuard:appOpenCrashGuardActive(),appVersion:currentVersionId()}),showAdPrivacyOptions:async()=>{const a=adsPlugin();if(a)await a.showPrivacyOptions()},adPrivacyRequired:async()=>{const a=adsPlugin();return a?a.privacyOptionsRequired():false},_ad:{eligible:adEligible,maybe:maybeInterstitial,day:adDay}}}
  function afterShare(){shareReturnPending=true;shareReturnAt=Date.now()}
  const iconPaths={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',rewards:'M3 9h18v4H3z M5 13v8h14v-8 M12 8v13 M12 8C4 9 4 1 8 3q3 0 4 5c8 1 8-7 4-5q-3 0-4 5',board:'M3 4h18v13H9l-5 4v-4H3z',settings:'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',share:'M12 15V2m-5 5 5-5 5 5 M6 10H4v11h16V10h-2'};
  function ico(k){return '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+iconPaths[k]+'"/></svg>'}
@@ -1678,11 +1695,12 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    if(++videoAttempts>=VIDEO_MAX_ATTEMPTS){videoShown=true;videoReady=false}
   }finally{videoAttempting=false}
  }
- function tick(){if(needsSetup||document.hidden||dataBusy())return;checkLatePurchaseWatchers();visibleSeconds++;if(Date.now()-lastEntitlementFetch>=600000)refreshEntitlement();if(visibleSeconds>=60&&!videoShown)videoReady=true;checkpoint();const ctx=context();if(sceneKey!==ctx.sceneURL&&page==='home')render();else if(page==='home'||page==='rewards')Life.tick(ctx);const today=new Date().toDateString();if(dayCheck&&today!==dayCheck)refresh();dayCheck=today}
+ function tick(){if(needsSetup||document.hidden||dataBusy())return;invite?.tick();checkLatePurchaseWatchers();visibleSeconds++;if(Date.now()-lastEntitlementFetch>=600000)refreshEntitlement();if(visibleSeconds>=60&&!videoShown)videoReady=true;checkpoint();const ctx=context();if(sceneKey!==ctx.sceneURL&&page==='home')render();else if(page==='home'||page==='rewards')Life.tick(ctx);const today=new Date().toDateString();if(dayCheck&&today!==dayCheck)refresh();dayCheck=today}
  window.addEventListener('storage',e=>{if(e.key===K&&e.newValue){try{s=Records.validated(JSON.parse(e.newValue),Date.now(),langs);statKey='';render()}catch{}}});
  let hiddenAt=0;
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){hiddenAt=Date.now();closeAppOpenWindow();clearEntitlementRetry();if(prefSavePending)queuePrefSave();preloadAppOpen();return}
+  if(document.hidden){if(inviteNow().stored){inviteChecked=false;invite?.suspend();confirmEntitlementState()}hiddenAt=Date.now();closeAppOpenWindow();clearEntitlementRetry();if(prefSavePending)queuePrefSave();preloadAppOpen();return}
+  refreshInvite();
   const returnedAt=Date.now();
   if(appOpenPresentationId&&typeof cap().HitoikiAppOpen?.isAppOpenShowing==='function'){
    const rid=appOpenPresentationId;
@@ -1701,7 +1719,8 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    else if(warmReturn&&!warmWindow)preloadAppOpen();
   });
  });
- window.addEventListener('online',()=>{refresh();refreshEntitlement().then(()=>preloadAppOpen())});
+ window.addEventListener('offline',()=>{if(inviteNow().stored){invite?.suspend();refreshInvite()}});
+ window.addEventListener('online',()=>{refreshInvite();refresh();refreshEntitlement().then(()=>preloadAppOpen())});
  function showSetup(){
    document.documentElement.lang=s.lang;
    $('.title').textContent=t('appName');
@@ -1726,6 +1745,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   if(!needsSetup){try{localStorage.setItem('hitoiki.setupDone','1')}catch{}}
   if(!read(EK,null)){try{const pref=await cap().Preferences?.get({key:EK});if(pref?.value)setEntitlement(JSON.parse(pref.value))}catch{}}
   probePreviousBackup();
+  refreshInvite();
   if(needsSetup){
    showSetup();refreshEntitlement();
   }else{
