@@ -1,0 +1,52 @@
+name: iOS TestFlight
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Configure iOS build
+        env:
+          RC_API_KEY_IOS: ${{ secrets.RC_API_KEY_IOS }}
+          ADMOB_APP_ID_IOS: ${{ secrets.ADMOB_APP_ID_IOS }}
+          ADMOB_BANNER_IOS: ${{ secrets.ADMOB_BANNER_IOS }}
+          ADMOB_INTERSTITIAL_IOS: ${{ secrets.ADMOB_INTERSTITIAL_IOS }}
+        run: >
+          flutter build ios --release --config-only --no-codesign
+          --dart-define=RC_API_KEY_IOS=$RC_API_KEY_IOS
+          --dart-define=ADMOB_APP_ID_IOS=$ADMOB_APP_ID_IOS
+          --dart-define=ADMOB_BANNER_IOS=$ADMOB_BANNER_IOS
+          --dart-define=ADMOB_INTERSTITIAL_IOS=$ADMOB_INTERSTITIAL_IOS
+      - name: Prepare App Store Connect key
+        env:
+          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+        run: |
+          mkdir -p ~/private_keys
+          printf '%s' "$APP_STORE_CONNECT_KEY" > ~/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+      - name: Archive and upload to TestFlight
+        run: |
+          cat > /tmp/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+          <key>uploadSymbols</key><true/>
+          <key>manageAppVersionAndBuildNumber</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8 -authenticationKeyID ${APP_STORE_CONNECT_KEY_ID} -authenticationKeyIssuerID ${APP_STORE_CONNECT_ISSUER_ID} DEVELOPMENT_TEAM=${APPLE_TEAM_ID} CODE_SIGN_STYLE=Automatic archive
+          xcodebuild -exportArchive -archivePath build/Runner.xcarchive -exportOptionsPlist /tmp/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates -authenticationKeyPath ~/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8 -authenticationKeyID ${APP_STORE_CONNECT_KEY_ID} -authenticationKeyIssuerID ${APP_STORE_CONNECT_ISSUER_ID}
