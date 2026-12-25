@@ -26,7 +26,12 @@ jobs:
           APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
         run: |
           mkdir -p ~/private_keys
-          printf '%s' "$APP_STORE_CONNECT_KEY" > ~/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+          KEY_FILE=~/private_keys/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8
+          if printf '%s' "$APP_STORE_CONNECT_KEY" | grep -q 'BEGIN PRIVATE KEY'; then
+            printf '%s\n' "$APP_STORE_CONNECT_KEY" > "$KEY_FILE"
+          else
+            { echo '-----BEGIN PRIVATE KEY-----'; printf '%s' "$APP_STORE_CONNECT_KEY" | tr -d ' \n\r' | fold -w 64; echo; echo '-----END PRIVATE KEY-----'; } > "$KEY_FILE"
+          fi
       - name: Archive and upload to TestFlight
         run: |
           cat > /tmp/ExportOptions.plist <<PLIST
