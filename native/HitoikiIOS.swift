@@ -10,7 +10,7 @@ import UIKit
 final class HitoikiIOSBilling: CAPPlugin, CAPBridgedPlugin {
     let identifier = "HitoikiIOSBilling"
     let jsName = "HitoikiIOSBilling"
-    let pluginMethods = ["initializeBilling","getEntitlement","getProducts","purchase","restore"].map{CAPPluginMethod(name:$0,returnType:CAPPluginReturnPromise)}
+    let pluginMethods: [CAPPluginMethod] = ["initializeBilling","getEntitlement","getProducts","purchase","restore"].map{CAPPluginMethod(name:$0,returnType:CAPPluginReturnPromise)!}
     @MainActor private lazy var billing = Billing(monthly:"hitoiki_monthly_100",lifetime:"hitoiki_lifetime_500",support:[100,300,500,1000,3000,5000,10000].map{"hitoiki_support_\($0)"})
     @MainActor private func state() -> [String:Any] {
         ["lifetime":billing.owned,"monthlyActive":billing.monthlyActive,"monthlyExpiresAt":(billing.expiration?.timeIntervalSince1970 ?? 0)*1000]
@@ -41,7 +41,7 @@ final class HitoikiIOSBilling: CAPPlugin, CAPBridgedPlugin {
 @objc(HitoikiIOSInvite)
 final class HitoikiIOSInvite: CAPPlugin, CAPBridgedPlugin {
     let identifier="HitoikiIOSInvite", jsName="HitoikiInvite"
-    let pluginMethods=["readRegistry","loadCode","storeCode","clearCode"].map{CAPPluginMethod(name:$0,returnType:CAPPluginReturnPromise)}
+    let pluginMethods: [CAPPluginMethod] = ["readRegistry","loadCode","storeCode","clearCode"].map{CAPPluginMethod(name:$0,returnType:CAPPluginReturnPromise)!}
     private let query: [String:Any] = [kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"jp.abc.hitoiki.invite",kSecAttrAccount as String:"code"]
     @objc func loadCode(_ call: CAPPluginCall) {
         var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
@@ -73,7 +73,7 @@ final class HitoikiIOSInvite: CAPPlugin, CAPBridgedPlugin {
 @objc(HitoikiIOSOpen)
 final class HitoikiIOSOpen: CAPPlugin, CAPBridgedPlugin, FullScreenContentDelegate {
     let identifier="HitoikiIOSOpen", jsName="HitoikiIOSOpen"
-    let pluginMethods=["preload","presentAd","isLoaded"].map{CAPPluginMethod(name:$0,returnType:CAPPluginReturnPromise)}
+    let pluginMethods: [CAPPluginMethod] = ["preload","presentAd","isLoaded"].map{CAPPluginMethod(name:$0,returnType:CAPPluginReturnPromise)!}
     @MainActor private var ad: AppOpenAd?
     @MainActor private var loadedAt=Date.distantPast
     @MainActor private var showing: CAPPluginCall?

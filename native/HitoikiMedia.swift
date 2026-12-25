@@ -15,9 +15,9 @@ final class HitoikiBridgeController: CAPBridgeViewController {
 final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
     let identifier = "HitoikiMedia"
     let jsName = "HitoikiMedia"
-    let pluginMethods = [
-        CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "saveImage", returnType: CAPPluginReturnPromise)
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise)!,
+        CAPPluginMethod(name: "saveImage", returnType: CAPPluginReturnPromise)!
     ]
 
     private var isAppPage: Bool {
