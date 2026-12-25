@@ -133,7 +133,7 @@ test('prepare-android: production guard passes with matching production config',
   assert.match(fs.readFileSync(path.join(javaDir, 'MainActivity.java'), 'utf8'), /registerPlugin\(HitoikiAppOpenPlugin\.class\)/, 'App Open plugin is registered');
   assert.ok(fs.existsSync(path.join(javaDir,'HitoikiInvitePlugin.java')));
   assert.match(fs.readFileSync(path.join(javaDir,'MainActivity.java'),'utf8'),/registerPlugin\(HitoikiInvitePlugin\.class\)/);
-  assert.match(fs.readFileSync(path.join(appDir,'build.gradle'),'utf8'),/versionCode 13/);
+  assert.match(fs.readFileSync(path.join(appDir,'build.gradle'),'utf8'),/versionCode 15/);
   assert.match(manifest,/android:allowBackup="false"/);
   assert.match(fs.readFileSync(path.join(appDir, 'build.gradle'), 'utf8'), /play-services-ads/, 'the Ads SDK dependency is declared for the App Open plugin');
 });

@@ -292,6 +292,8 @@
     let frozen;
     try{frozen=awardKey?await awardSnapshot(c,awardKey,trophy):snap(c)}
     catch{c.notify?.(tr(c,'imageFailed'));return}
+    // Pad to 4:5 (1080x1350) with contain so SNS/story never crops sides.
+    try{const pad=document.createElement('canvas');pad.width=1080;pad.height=1350;const pg=pad.getContext('2d');pg.fillStyle='#fcf9f0';pg.fillRect(0,0,1080,1350);const sc=Math.min(1080/frozen.width,1350/frozen.height);const dw=frozen.width*sc,dh=frozen.height*sc;pg.drawImage(frozen,(1080-dw)/2,(1350-dh)/2,dw,dh);frozen=pad}catch{}
     const root=sheet(c,tr(c,'share'));if(!root)return;
     const frozenCtx={...c,s:{...c.s},stats:{...c.stats}};
     let kind=trophy?'trophy':c.s.goal&&c.stats.progress>=100?'goal':(c.stats.priorBest>0&&c.stats.seconds>=c.stats.priorBest)?'best':c.stats.total>0&&c.stats.reductionReady&&c.stats.reduction>0?'reduction':c.stats.saved>0?'savings':'streak';
@@ -307,7 +309,7 @@
       if(!nativeMedia){const a=el('a');a.href=preview.src;a.download='hitoiki.png';a.click();return}
       if(dl.disabled)return;
       dl.disabled=true;
-      try{await nativeMedia.saveImage({image:preview.src});c.notify?.(tr(c,'imageSaved'))}
+      try{await nativeMedia.saveImage({image:preview.src});dl.textContent='✓ '+tr(c,'imageSaved');c.notify?.(tr(c,'imageSaved'));setTimeout(()=>{dl.textContent=tr(c,'save')},3000)}
       catch(e){c.notify?.(tr(c,e.message==='photoPermission'?'imagePermission':'imageFailed'))}
       finally{dl.disabled=false}
     });

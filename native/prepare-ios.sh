@@ -24,7 +24,7 @@ const file = 'E49D9C8A00734F558C770001';
 const build = 'E49D9C8A00734F558C770002';
 update(process.argv[2], source => {
   source = source.replace(/MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = 1.0;');
-  source = source.replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, 'CURRENT_PROJECT_VERSION = 14;');
+  source = source.replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, 'CURRENT_PROJECT_VERSION = 15;');
   if (source.includes(file)) return source;
   source = insert(source, /^.*AppDelegate.swift in Sources.*isa = PBXBuildFile.*$/m,
     `\t\t${build} /* HitoikiMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = ${file}; };`);
