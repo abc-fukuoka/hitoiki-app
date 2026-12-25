@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+mkdir -p web
+rm -rf web; mkdir web; cp -R ../public/. web/
+node ios-web-adapter.mjs
 if [[ ! -d ios/App ]]; then
   ./node_modules/.bin/cap add ios
 fi
 project=ios/App/App.xcodeproj/project.pbxproj
 icon=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
-cp HitoikiMedia.swift ios/App/App/HitoikiMedia.swift
+cat HitoikiMedia.swift Billing.swift HitoikiIOS.swift > ios/App/App/HitoikiMedia.swift
 node --input-type=module - "$project" <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -20,7 +23,8 @@ function insert(source, regex, line) {
 const file = 'E49D9C8A00734F558C770001';
 const build = 'E49D9C8A00734F558C770002';
 update(process.argv[2], source => {
-  source = source.replace(/MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = 1.00;');
+  source = source.replace(/MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = 1.0;');
+  source = source.replace(/CURRENT_PROJECT_VERSION = [^;]+;/g, 'CURRENT_PROJECT_VERSION = 14;');
   if (source.includes(file)) return source;
   source = insert(source, /^.*AppDelegate.swift in Sources.*isa = PBXBuildFile.*$/m,
     `\t\t${build} /* HitoikiMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = ${file}; };`);
@@ -42,6 +46,7 @@ update('ios/App/App/Info.plist', source => {
   if (!source.includes('NSPhotoLibraryAddUsageDescription')) {
     additions.push('<key>NSPhotoLibraryAddUsageDescription</key>\n\t<string>禁煙記録や称号の画像を写真に保存するために使用します。</string>');
   }
+  if (source.includes('GADApplicationIdentifier') && process.env.ADMOB_IOS_APP_ID) source=source.replace(/(<key>GADApplicationIdentifier<\/key>\s*<string>)[^<]*(<\/string>)/, '$1'+process.env.ADMOB_IOS_APP_ID+'$2');
   if (!source.includes('GADApplicationIdentifier')) {
     const appId = process.env.ADMOB_IOS_APP_ID || 'ca-app-pub-3940256099942544~1458002511';
     additions.push(`<key>GADApplicationIdentifier</key>\n\t<string>${appId}</string>`);
@@ -53,6 +58,7 @@ update('ios/App/App/Info.plist', source => {
   return source.replace(/<\/dict>\s*<\/plist>/, additions.join('\n\t') + '\n</dict>\n</plist>');
 });
 JS
+./node_modules/.bin/cap sync ios
 if command -v sips >/dev/null; then
   sips -z 1024 1024 ../public/icon-512.png --out "$icon" >/dev/null
 else

@@ -5,6 +5,9 @@ import UIKit
 final class HitoikiBridgeController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(HitoikiMedia())
+        bridge?.registerPluginInstance(HitoikiIOSBilling())
+        bridge?.registerPluginInstance(HitoikiIOSInvite())
+        bridge?.registerPluginInstance(HitoikiIOSOpen())
     }
 }
 
