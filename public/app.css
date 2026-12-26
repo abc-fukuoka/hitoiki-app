@@ -149,8 +149,10 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .offerDot[aria-current=true]::before {background:#426854}
 
 .offer {min-width:0;display:grid;gap:3px;align-content:start;border:1px solid var(--line);background:#fffcf4;border-radius:14px;overflow:hidden;padding:5px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
-.offer img {width:100%;height:clamp(52px,11dvh,92px);object-fit:contain;border-radius:8px}
+.offer img {width:100%;height:clamp(84px,17dvh,160px);min-height:0;flex:1 1 auto;object-fit:contain;object-position:center;border-radius:8px}
 .offer .num {font-size:clamp(14px,2dvh,19px)}
+.offerPriceRow {display:flex;align-items:baseline;gap:8px;min-width:0}
+.offerPriceSource {color:var(--muted);font-size:.77rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .offer .pr,.pr {display:inline-block;width:fit-content;padding:1px 5px;border-radius:5px;background:#ede9de;color:#585f56;font:600 11px/1.3 system-ui}
 .settings {justify-content:flex-start}
 .menuGroup {padding:2px 9px}
@@ -162,12 +164,12 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 /* Recommended apps: one row like the PR cards, swipe right to scroll. */
 .appsPromoList {display:flex;flex-wrap:nowrap;gap:8px;min-width:0;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
 .appsPromoList::-webkit-scrollbar {display:none}
-.appsPromoRow {flex:0 0 min(78%,300px);scroll-snap-align:start;display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;padding:5px;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:14px;background:#fffcf4;overflow:hidden}
-.appsPromoRow:only-child {flex-basis:100%}
-.appsPromoRow img {width:100%;height:clamp(34px,6.5dvh,54px);flex:none;object-fit:contain;border-radius:8px}
-.appsPromoRow span {min-width:0}
-.appsPromoRow strong,.appsPromoRow small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.appsPromoRow small {color:var(--muted);font-size:.8rem}
+.appsPromoRow {flex:0 0 min(62%,240px);scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;padding:5px 10px 6px;color:inherit;text-decoration:none;text-align:center;border:1px solid var(--line);border-radius:14px;background:#fffcf4;overflow:hidden}
+.appsPromoRow img {display:block;width:clamp(52px,7.5dvh,66px);height:clamp(52px,7.5dvh,66px);aspect-ratio:1;flex:none;margin-inline:auto;object-fit:contain;border-radius:16px}
+.appsPromoRow span {width:100%;min-width:0}
+.appsPromoRow strong,.appsPromoRow small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:1.2}
+.appsPromoRow strong {font-size:.98rem}
+.appsPromoRow small {color:var(--muted);font-size:.78rem}
 .recommendedAppsRow>small {max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .board,.boardList {display:grid;align-content:start;gap:10px}
 .board {padding-block:4px 10px}
@@ -225,7 +227,6 @@ dialog::backdrop {background:#1a2b2559}
 
 #sheet {padding:18px}#sheet .sheetHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}#dismiss{font-size:24px}#dismiss:focus,.iconBtn:focus{outline:none}dialog:focus{outline:none}#toast{position:fixed;bottom:15%;left:50%;transform:translateX(-50%);max-width:90vw;background:#254d3d;color:white;padding:9px 15px;border-radius:12px;z-index:99;pointer-events:none}.trialAd{padding:3rem;text-align:center;background:#f2f1eb}.brand img{object-fit:contain;height:32px}
 
-.offerSlot .offer a > .offerLinkText.soft {display:block;align-self:flex-start;margin:2px 0}
 
 /* Keep every award inside a centered square, including the angel's wings. */
 .awardIcon {display:block;object-fit:contain;aspect-ratio:1;height:auto;max-width:100%;margin-inline:auto}

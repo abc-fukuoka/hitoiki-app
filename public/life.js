@@ -20,8 +20,8 @@
       @keyframes angel-reveal{from{opacity:0;transform:scale(.76);filter:brightness(1.5)}to{opacity:1;transform:scale(1);filter:none}}
       @media(prefers-reduced-motion:reduce){.angelCelebration .awardIcon{animation:none}}
       .offer a{min-width:0;display:block;color:inherit;text-decoration:none}
-      .offer strong,.offer .offerDescription,.offerLinkText{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-      .offer .offerDescription,.offerLinkText{font-size:.77rem}
+      .offer strong,.offer .offerDescription{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+      .offer .offerDescription{font-size:.77rem}
       .offer .soft{min-height:25px;padding:3px 5px;font-size:.75rem}
       .offer[data-format=banner] img{height:clamp(36px,10dvh,96px);object-fit:contain}
       .offer[data-format=text] .offerDescription{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
@@ -29,7 +29,7 @@
       @media(max-height:680px){
         .rewards{gap:5px}.rewards .goalCard,.rewards .balance{padding:7px 11px}
         .rewards .goalCard{gap:2px}.rewards .goalCard .soft{min-height:26px;font-size:.78rem;padding:2px 8px}
-        .rewards .goalCard img{max-height:45px}.rewards .offer img{max-height:76px}
+        .rewards .goalCard img{max-height:45px}.rewards .offer img{max-height:120px}
         .rewards .balance .value{font-size:clamp(24px,5dvh,35px)}
       }
       @media(max-height:500px) and (orientation:landscape){
@@ -39,7 +39,7 @@
         .rewards .goalCard .between{gap:4px}
         .rewards .offerGrid,.rewards .appsPromoSection{grid-column:1/-1}
         .rewards .offer{grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
-        .rewards .offer img{max-height:30px}.rewards .offerDescription,.rewards .offerLinkText{display:none}
+        .rewards .offer img{max-height:30px}.rewards .offerDescription,.rewards .offerPriceSource{display:none}
         .rewards .offer a{font-size:12px}.rewards .offer .num{font-size:12px}
       }
     `;document.head.append(sheet);
@@ -482,9 +482,13 @@
     if(imageURL&&a.format!=='text'){const img=el('img');img.alt='';img.loading='lazy';img.src=imageURL;link.append(img)}
     const title=el('strong','',a.title||a.productName||a.product);title.title=title.textContent;link.append(title);
     if(a.description){const desc=el('small','offerDescription',a.description);desc.title=a.description;link.append(desc)}
-    if(a.price!=null&&a.price!==''){let text;try{text=new Intl.NumberFormat(c.lang,{style:'currency',currency:a.currency||c.s.currency}).format(a.price)}catch{text=String(a.price)}link.append(el('div','num',text))}
-    if(a.priceSource==='rakuten')link.append(el('small','offerLinkText',tr(c,a.price==null?'rakutenCheckPrice':'rakutenPrice')));
-    link.append(el('span','offerLinkText soft',a.buttonText||a.button||tr(c,'adOpen')));ad.append(el('span','pr','PR'),link);
+    if((a.price!=null&&a.price!=='')||a.priceSource==='rakuten'){
+      const priceRow=el('div','offerPriceRow');
+      if(a.price!=null&&a.price!==''){let text;try{text=new Intl.NumberFormat(c.lang,{style:'currency',currency:a.currency||c.s.currency}).format(a.price)}catch{text=String(a.price)}priceRow.append(el('div','num',text))}
+      if(a.priceSource==='rakuten')priceRow.append(el('small','offerPriceSource',tr(c,a.price==null?'rakutenCheckPrice':'rakutenPrice')));
+      link.append(priceRow);
+    }
+    ad.append(el('span','pr','PR'),link);
     link.onclick=()=>{Promise.resolve(c.api('/api/ad-event',{id:a.id,kind:'click'})).catch(()=>{})};
     ad.append(button(tr(c,'chooseGoal'),()=>editGoal(active,{name:a.productName||a.product||a.title,amount:(!a.currency||a.currency===c.s.currency)?a.price:'',photo:imageURL.startsWith('data:')?imageURL:''}), 'soft'));
     const key=(c.config?.test?.scenario?'test/':'live/')+String(a.id);
