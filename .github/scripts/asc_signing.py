@@ -58,6 +58,11 @@ def setup():
     open("/tmp/dist.cer", "wb").write(base64.b64decode(cert["attributes"]["certificateContent"]))
     bundles = call("GET", f"/bundleIds?filter[identifier]={BUNDLE}")["data"]
     bundle_id = bundles[0]["id"]
+    # App Groups capability (for share extension) - ignore failures
+    try:
+        call("POST", "/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "APP_GROUPS"}, "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}}}})
+    except Exception as e:
+        print(f"AppGroups capability: {e}")
     name = f"Hitoiki CI {os.environ.get('GITHUB_RUN_ID', 'local')}"
     prof = call("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": name, "profileType": "IOS_APP_STORE"}, "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}, "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})["data"]
     uuid = prof["attributes"]["uuid"]
@@ -73,8 +78,24 @@ def setup():
     out = subprocess.check_output(["security", "list-keychains", "-d", "user"]).decode()
     chains = [kc] + [ln.strip().strip('"') for ln in out.splitlines() if ln.strip()]
     subprocess.check_call(["security", "list-keychains", "-d", "user", "-s"] + chains)
+    ext_profile_name = ""
+    ext_bundle = os.environ.get("EXT_BUNDLE", "")
+    if ext_bundle:
+        eb = call("GET", f"/bundleIds?filter[identifier]={ext_bundle}")["data"]
+        if not eb:
+            eb = [call("POST", "/bundleIds", {"data": {"type": "bundleIds", "attributes": {"identifier": ext_bundle, "name": "MatomeBox ShareExtension", "platform": "IOS"}}})["data"]]
+        ext_id = eb[0]["id"]
+        try:
+            call("POST", "/bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "APP_GROUPS"}, "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": ext_id}}}}})
+        except Exception as e:
+            print(f"Ext AppGroups capability: {e}")
+        ext_profile_name = name + " ShareExtension"
+        eprof = call("POST", "/profiles", {"data": {"type": "profiles", "attributes": {"name": ext_profile_name, "profileType": "IOS_APP_STORE"}, "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": ext_id}}, "certificates": {"data": [{"type": "certificates", "id": cert_id}]}}}})["data"]
+        euuid = eprof["attributes"]["uuid"]
+        open(os.path.join(dest, euuid + ".mobileprovision"), "wb").write(base64.b64decode(eprof["attributes"]["profileContent"]))
+        print(f"Installed extension profile {ext_profile_name}")
     with open(os.environ["GITHUB_ENV"], "a") as f:
-        f.write(f"PROFILE_NAME={name}\nCERT_ID={cert_id}\nPROFILE_ID={prof['id']}\n")
+        f.write(f"PROFILE_NAME={name}\nCERT_ID={cert_id}\nPROFILE_ID={prof['id']}\nEXT_PROFILE_NAME={ext_profile_name}\n")
     print(f"Installed distribution certificate and profile {name}")
 
 def cleanup():
