@@ -70,6 +70,7 @@ def setup():
     os.makedirs(dest, exist_ok=True)
     open(os.path.join(dest, uuid + ".mobileprovision"), "wb").write(base64.b64decode(prof["attributes"]["profileContent"]))
     kc = "/tmp/ci.keychain-db"
+    subprocess.call(["security", "delete-keychain", kc])
     subprocess.check_call(["security", "create-keychain", "-p", "ci", kc])
     subprocess.check_call(["security", "set-keychain-settings", "-lut", "21600", kc]); subprocess.check_call(["security", "default-keychain", "-d", "user", "-s", kc]); subprocess.check_call(["security", "unlock-keychain", "-p", "ci", kc])
     subprocess.check_call(["security", "import", "/tmp/dist.key", "-k", kc, "-A"])
