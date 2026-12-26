@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ ! -d ios/App ]]; then
-  ./node_modules/.bin/cap add ios --packagemanager SPM
+  ./node_modules/.bin/cap add ios
 fi
 project=ios/App/App.xcodeproj/project.pbxproj
 icon=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
