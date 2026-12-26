@@ -38,7 +38,7 @@ jobs:
       - name: Build web bundle and prepare iOS
         run: |
           STORE_CONFIG_PLATFORM=ios node scripts/write-store-config.mjs
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH="$HOME/.gem/ruby/2.6.0/bin:$PATH"; command -v pod || { gem install nap -v 1.1.1 --user-install && gem install ffi -v 1.15.5 --user-install && gem install securerandom -v 0.3.2 --user-install && gem install cocoapods -v 1.12.1 --user-install; }; pod --version
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH="$HOME/.gem/ruby/2.6.0/bin:$PATH"; command -v pod || { gem install nap -v 1.1.1 --user-install && gem install ffi -v 1.15.5 --user-install && gem install securerandom -v 0.3.2 --user-install && gem install drb -v 2.0.6 --user-install && gem install cocoapods -v 1.12.1 --user-install; }; pod --version
           bash scripts/build-bundle.sh
           cd native
           npm ci
