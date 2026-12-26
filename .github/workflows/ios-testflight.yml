@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    # Xcode 27 / iOS 27 SDK (Apple ITMS-90725, required Apr 2027) is only on this label;
-    # fallback if the ARM pool queues: macos-15-intel (Xcode 26, proven route)
-    runs-on: xcode-27
+    # Proven route. xcode-27 queued 15m and was cancelled 2026-12-26;
+    # revisit Xcode 27 / iOS 27 SDK before Apr 2027 (Apple ITMS-90725).
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
