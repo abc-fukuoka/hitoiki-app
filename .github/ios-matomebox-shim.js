@@ -100,7 +100,7 @@
  };
  function pasteSupport(){
    var st=document.createElement('style');
-   st.textContent='input,textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;font-size:16px}';
+   st.textContent='input,textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;font-size:16px}input:focus,textarea:focus,button:focus{outline:none!important;box-shadow:none!important}';
    document.head.appendChild(st);
    var row=document.querySelector('.urlrow'),input=document.getElementById('url');
    if(!row||!input||document.getElementById('paste-url'))return;
