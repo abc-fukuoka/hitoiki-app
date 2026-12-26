@@ -55,9 +55,9 @@ def setup():
     open(os.path.join(dest, uuid + ".mobileprovision"), "wb").write(base64.b64decode(prof["attributes"]["profileContent"]))
     kc = "/tmp/ci.keychain-db"
     subprocess.check_call(["security", "create-keychain", "-p", "ci", kc])
-    subprocess.check_call(["security", "unlock-keychain", "-p", "ci", kc])
-    subprocess.check_call(["security", "import", "/tmp/dist.key", "-k", kc, "-T", "/usr/bin/codesign"])
-    subprocess.check_call(["security", "import", "/tmp/dist.cer", "-k", kc, "-T", "/usr/bin/codesign"])
+    subprocess.check_call(["security", "set-keychain-settings", "-lut", "21600", kc]); subprocess.check_call(["security", "default-keychain", "-d", "user", "-s", kc]); subprocess.check_call(["security", "unlock-keychain", "-p", "ci", kc])
+    subprocess.check_call(["security", "import", "/tmp/dist.key", "-k", kc, "-A"])
+    subprocess.check_call(["security", "import", "/tmp/dist.cer", "-k", kc, "-A"])
     subprocess.check_call(["security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", "ci", kc])
     out = subprocess.check_output(["security", "list-keychains", "-d", "user"]).decode()
     chains = [kc] + [ln.strip().strip('"') for ln in out.splitlines() if ln.strip()]
