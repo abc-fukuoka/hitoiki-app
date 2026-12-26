@@ -102,6 +102,8 @@ with open(root / "App" / "App.entitlements", "wb") as f:
 app_info_path = root / "App" / "Info.plist"
 with open(app_info_path, "rb") as f:
     app_info = plistlib.load(f)
+app_info["CFBundleDevelopmentRegion"]="ja"
+app_info["CFBundleLocalizations"]=["ja","en"]
 app_info["CFBundleURLTypes"] = [{"CFBundleURLName": bundle, "CFBundleURLSchemes": ["matomebox"]}]
 with open(app_info_path, "wb") as f:
     plistlib.dump(app_info, f)
@@ -118,7 +120,7 @@ if "pendingShare" not in src:
         let defaults = UserDefaults.standard
         if defaults.string(forKey: "lastClipboardURL") == url { return }
         defaults.set(url, forKey: "lastClipboardURL")
-        let escaped = url.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        let escaped = url.replacingOccurrences(of: "\\\\", with: "\\\\\\\\").replacingOccurrences(of: "'", with: "\\\\'")
         for delay in [0.8, 2.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 if let vc = self.window?.rootViewController as? CAPBridgeViewController {
@@ -328,5 +330,6 @@ t = t[:app_target.start(2)] + new_block + t[app_target.end(2):]
 t = t.replace("PRODUCT_BUNDLE_IDENTIFIER = " + bundle + ";",
               "CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = " + bundle + ";")
 
+t = t.replace("knownRegions = (", "knownRegions = (\n\t\t\t\tja,", 1)
 pbx_path.write_text(t)
 print("ShareExtension target added")
