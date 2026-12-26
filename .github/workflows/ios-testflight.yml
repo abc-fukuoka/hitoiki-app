@@ -33,7 +33,7 @@ jobs:
       - name: Build web bundle and prepare iOS
         run: |
           STORE_CONFIG_PLATFORM=ios node scripts/write-store-config.mjs
-          export PATH="$HOME/.local/share/gem/ruby/3.4.0/bin:$HOME/.gem/ruby/3.4.0/bin:$HOME/.gem/ruby/2.6.0/bin:$PATH"; command -v pod || gem install cocoapods --user-install; export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"; pod --version
+          export PATH="$HOME/.local/share/gem/ruby/3.4.0/bin:$HOME/.gem/ruby/3.4.0/bin:$HOME/.gem/ruby/2.6.0/bin:$PATH"; command -v pod || gem install cocoapods -v 1.16.2 --user-install; export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"; pod --version
           bash scripts/build-bundle.sh
           cd native
           npm ci
