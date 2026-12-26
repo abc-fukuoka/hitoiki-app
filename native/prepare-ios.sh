@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ ! -d ios/App ]]; then
-  ./node_modules/.bin/cap add ios
+  ./node_modules/.bin/cap add ios --packagemanager SPM
 fi
 project=ios/App/App.xcodeproj/project.pbxproj
 icon=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
@@ -33,7 +33,8 @@ update(process.argv[2], source => {
   return insert(source, /^\s*\w+ \/\* AppDelegate.swift in Sources \*\/,$/m,
     `\t\t\t\t${build} /* HitoikiMedia.swift in Sources */,`);
 });
-update('ios/App/Podfile', source =>
+import { existsSync } from 'node:fs';
+if (existsSync('ios/App/Podfile')) update('ios/App/Podfile', source =>
   source.replace(/platform :ios, '[^']+'/, "platform :ios, '15.0'"));
 update('ios/App/App/Base.lproj/Main.storyboard', source => {
   if (source.includes('HitoikiBridgeController')) return source;
