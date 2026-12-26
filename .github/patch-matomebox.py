@@ -35,3 +35,12 @@ safe = (
 if 'iOS safe area' not in c:
     css.write_text(c + safe)
 print('safe-area patch', 'safe-area-inset-top' in css.read_text())
+
+# iOS input fixes: CSP blocks injected <style>, so append to style.css.
+css2 = pathlib.Path('work/www/style.css'); c2 = css2.read_text()
+fix = ('\n/* iOS input fixes */'
+       '\ninput,textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}'
+       '\ninput:focus,textarea:focus,button:focus{outline:none!important;box-shadow:none!important;border-color:inherit!important}\n')
+if 'iOS input fixes' not in c2:
+    css2.write_text(c2 + fix)
+print('input fixes', 'iOS input fixes' in css2.read_text())

@@ -63,8 +63,8 @@
     }
     if(/youtube\.com|youtu\.be/.test(url)){
       fetch('https://noembed.com/embed?url='+encodeURIComponent(url)).then(function(r){return r.json();}).then(function(j){
-        if(j.title)done({ok:true,title:j.title,image:j.thumbnail_url||'',description:'',resolved:url});else microlink();
-      }).catch(microlink);
+        var vid=(url.match(/[?&]v=([\w-]{6,})/)||url.match(/youtu\.be\/([\w-]{6,})/)||[])[1]||'';var thumb=j.thumbnail_url||(vid?'https://i.ytimg.com/vi/'+vid+'/hqdefault.jpg':'');if(j.title||thumb)done({ok:true,title:j.title||'',image:thumb,description:'',resolved:url});else microlink();
+      }).catch(function(){var vid=(url.match(/[?&]v=([\w-]{6,})/)||url.match(/youtu\.be\/([\w-]{6,})/)||[])[1]||'';if(vid)done({ok:true,title:'',image:'https://i.ytimg.com/vi/'+vid+'/hqdefault.jpg',description:'',resolved:url});else microlink();});
       return ok();
     }
     var http=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CapacitorHttp;
@@ -98,22 +98,22 @@
   feedbackCopy:function(){return ok();},
   adPrivacy:function(){return ok();},ackShare:function(){return ok();},background:function(){return ok();}
  };
- function pasteSupport(){
-   var st=document.createElement('style');
-   st.textContent='input,textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;font-size:16px}input:focus,textarea:focus,button:focus{outline:none!important;box-shadow:none!important}';
-   document.head.appendChild(st);
-   var row=document.querySelector('.urlrow'),input=document.getElementById('url');
-   if(!row||!input||document.getElementById('paste-url'))return;
-   var b=document.createElement('button');b.id='paste-url';b.type='button';b.textContent='貼り付け';
-   b.style.cssText='flex-shrink:0;padding:0 10px;color:#128c83;font-size:14px';
-   b.onclick=function(){
-     function apply(t){var m=String(t||'').match(/https?:\/\/[^\s]+/);input.value=m?m[0]:String(t||'').trim();input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}
-     if(navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(apply).catch(function(){input.focus();});}
-     else input.focus();
-   };
-   row.appendChild(b);
+ var lastClip='';
+ function readClip(){
+   if(!navigator.clipboard||!navigator.clipboard.readText)return;
+   navigator.clipboard.readText().then(function(t){
+     var m=String(t||'').match(/https?:\/\/[^\s]+/); if(!m)return;
+     var url=m[0]; window.__mbClipboardUrl=url;
+     if(url===lastClip)return; lastClip=url;
+     var input=document.getElementById('url'), editor=document.getElementById('editor');
+     if(input&&editor&&!editor.classList.contains('hidden')&&!input.value){
+       input.value=url; input.dispatchEvent(new Event('input',{bubbles:true}));
+     }
+   }).catch(function(){});
  }
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',pasteSupport);else pasteSupport();
+ document.addEventListener('visibilitychange',function(){if(!document.hidden)readClip();});
+ window.addEventListener('focus',readClip);
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',readClip);else readClip();
  window.Native={call:function(method,json){var d={};try{d=JSON.parse(json||'{}');}catch(e){}
    var fn=methods[method]; var r=fn?fn(d):{ok:false,error:'未対応の操作です'};
    return JSON.stringify(r);}};
