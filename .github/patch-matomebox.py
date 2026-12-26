@@ -11,3 +11,27 @@ s = s.replace('actions.append(retry,manual)', 'actions.append(retry)')
 a.write_text(s)
 print('remove-buttons', 'browserFetch' not in s and 'manualPhoto' not in s)
 print('imageUrl patch', 'https?:|data:' in s)
+
+# Safe area (iPhone notch / Dynamic Island / home indicator):
+# viewport-fit=cover is required for env(safe-area-inset-*) to be non-zero.
+idx = pathlib.Path('work/www/index.html'); h = idx.read_text()
+if 'viewport-fit=cover' not in h:
+    h = h.replace('initial-scale=1', 'initial-scale=1,viewport-fit=cover')
+    idx.write_text(h)
+print('viewport-fit cover', 'viewport-fit=cover' in idx.read_text())
+
+css = pathlib.Path('work/www/style.css'); c = css.read_text()
+safe = (
+    '\n/* iOS safe area */'
+    '\nbody{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);'
+    'padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}'
+    '\n#app{height:100%}'
+    '\n.toolbar{padding-top:8px}'
+    '\n.editbar{padding-top:5px}'
+    '\n.modal{padding-top:calc(14px + env(safe-area-inset-top,0px));'
+    'padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}'
+    '\n.toast{bottom:calc(var(--ad-height) + 14px + env(safe-area-inset-bottom,0px))}\n'
+)
+if 'iOS safe area' not in c:
+    css.write_text(c + safe)
+print('safe-area patch', 'safe-area-inset-top' in css.read_text())
