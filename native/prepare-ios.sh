@@ -21,6 +21,8 @@ const file = 'E49D9C8A00734F558C770001';
 const build = 'E49D9C8A00734F558C770002';
 update(process.argv[2], source => {
   source = source.replace(/MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = 1.00;');
+  // Apple ITMS-90068: deployment target must be iOS 15.0+ from Apr 2027 (Xcode 27 floor)
+  source = source.replace(/IPHONEOS_DEPLOYMENT_TARGET = [^;]+;/g, 'IPHONEOS_DEPLOYMENT_TARGET = 15.0;');
   if (source.includes(file)) return source;
   source = insert(source, /^.*AppDelegate.swift in Sources.*isa = PBXBuildFile.*$/m,
     `\t\t${build} /* HitoikiMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = ${file}; };`);
@@ -31,6 +33,8 @@ update(process.argv[2], source => {
   return insert(source, /^\s*\w+ \/\* AppDelegate.swift in Sources \*\/,$/m,
     `\t\t\t\t${build} /* HitoikiMedia.swift in Sources */,`);
 });
+update('ios/App/Podfile', source =>
+  source.replace(/platform :ios, '[^']+'/, "platform :ios, '15.0'"));
 update('ios/App/App/Base.lproj/Main.storyboard', source => {
   if (source.includes('HitoikiBridgeController')) return source;
   const original = 'customClass="CAPBridgeViewController" customModule="Capacitor"';

@@ -36,7 +36,7 @@ workflows:
         BUNDLE_ID: "jp.abc.hitoiki"
         STORE_CONFIG_PLATFORM: "ios"
         ADMOB_PRODUCTION: "1"
-      xcode: 26.0
+      xcode: 27.2
       node: 22
     scripts:
       - name: Install dependencies
@@ -58,6 +58,7 @@ workflows:
           if [ ! -d ios ]; then npx cap add ios; fi
           bash prepare-ios.sh
           npx cap sync ios
+          bash prepare-ios.sh
       - name: Set up code signing
         script: |
           xcode-project use-profiles

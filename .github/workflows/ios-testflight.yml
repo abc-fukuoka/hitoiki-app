@@ -3,7 +3,9 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15-intel
+    # Xcode 27 / iOS 27 SDK (Apple ITMS-90725, required Apr 2027) is only on this label;
+    # fallback if the ARM pool queues: macos-15-intel (Xcode 26, proven route)
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -23,6 +25,7 @@ jobs:
           npm ci
           npm run prepare:ios
           npm run sync
+          npm run prepare:ios
       - name: Prepare App Store Connect key
         env:
           APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
@@ -39,7 +42,7 @@ jobs:
         run: python3 .github/scripts/asc_signing.py
       - name: Archive and upload to TestFlight
         run: |
-          ls -d /Applications/Xcode*.app; XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); if [ -n "$XC" ]; then export DEVELOPER_DIR="$XC/Contents/Developer"; fi; xcodebuild -version
+          ls -d /Applications/Xcode*.app; XC=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1); if [ -n "$XC" ]; then export DEVELOPER_DIR="$XC/Contents/Developer"; fi; xcodebuild -version
           cat > /tmp/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
