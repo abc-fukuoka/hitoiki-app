@@ -33,6 +33,7 @@ jobs:
       - name: Build web bundle and prepare iOS
         run: |
           STORE_CONFIG_PLATFORM=ios node scripts/write-store-config.mjs
+          command -v pod >/dev/null || brew install cocoapods
           bash scripts/build-bundle.sh
           cd native
           npm ci
