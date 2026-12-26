@@ -76,5 +76,5 @@ test('home, rewards and settings retain one shared navigation footer without per
  assert.match(css,/grid-template-areas:\s*"head"\s*"content"\s*"nav"\s*"banner"/);
  for(const [selector,area] of [['\.appHead','head'],['#main','content'],['\.adBanner','banner'],['\.bottomNav','nav']])
   assert.match(css,new RegExp(selector+' \\{grid-area:'+area+'\\}'));
- assert.match(css,/padding:3px 5px calc\(2px \+ env\(safe-area-inset-bottom,0px\)\)/);
+ assert.match(css,/\.bottomNav \{[^}]*padding:3px 5px 2px/);assert.match(css,/\.adBanner \{margin:0;/);assert.doesNotMatch(css,/\.adBanner \{margin:0 0 env\(safe-area/);
 });

@@ -105,7 +105,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .bottomNav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:clamp(38px,6.6dvh,58px);padding:3px 1px;color:#5e685f;font-size:clamp(11px,1.65dvh,14px);line-height:1.1;overflow-wrap:anywhere}
 .bottomNav button[aria-current=page],.bottomNav button.active {color:#2f6f3e;font-weight:780}
 .navIcon {display:grid;place-items:center;font-size:22px;line-height:1}
-.adBanner {margin:0 0 env(safe-area-inset-bottom,0px);align-self:end;display:grid;place-items:center;min-height:60px;padding:0;border-radius:0;background:transparent;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
+.adBanner {margin:0;align-self:end;display:grid;place-items:center;min-height:60px;padding:0;border-radius:0;background:transparent;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
 .balance,.goalCard {padding:clamp(9px,2.1dvh,20px) clamp(12px,3.5vw,22px);min-width:0}
 .balance {position:relative;isolation:isolate;text-align:center}
 .balance::before,.balance::after {height:60%;max-width:12%;z-index:-1}
@@ -230,7 +230,7 @@ dialog::backdrop {background:#1a2b2559}
 .awardIcon {display:block;object-fit:contain;aspect-ratio:1;height:auto;max-width:100%;margin-inline:auto}
 .trophyList .goalCard {justify-items:center}
 .postAward .awardIcon {width:32px;max-width:100%}
-.appsPromoSection{margin-top:16px}.appsPromoSection h2{margin:0 0 8px;font-size:1rem}
+.appsPromoSection{margin-top:2px}.appsPromoSection h2{margin:0 0 8px;font-size:1rem}
 
 /* Keep normal one-screen layouts. Only overflow within main may scroll
    when the device is short or the server adds more recommendations. */
