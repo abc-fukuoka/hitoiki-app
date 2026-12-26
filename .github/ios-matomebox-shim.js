@@ -36,9 +36,27 @@
   share:function(d){if(navigator.share)navigator.share({url:d.url}).catch(function(){});else if(navigator.clipboard)navigator.clipboard.writeText(d.url||'');return ok();},
   appShare:function(){var t='いろんなアプリの「あとで見たい」を、共有ボタンから「まとめ箱」に保存。SNSも通販も、まとめて整理できます。無料です';if(navigator.share)navigator.share({text:t}).catch(function(){});return ok();},
   copy:function(d){if(navigator.clipboard)navigator.clipboard.writeText(d.text||d.url||'');return ok();},
-  clipboard:function(){return ok({url:'',title:''});},
+  clipboard:function(){return ok({url:window.__mbClipboardUrl||'',title:''});},
   extract:function(d){var m=String(d.text||'').match(/https?:\/\/[^\s]+/);return ok({url:m?m[0]:''});},
-  preview:function(){return{ok:false};},
+  preview:function(d){
+    var url=d.url,req=d.request;
+    function done(r){try{window.NativeEvents({type:'preview',data:Object.assign({request:req,url:url},r)});}catch(e){}}
+    function parse(html,finalUrl){
+      function meta(prop){var m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]*content=["\']([^"\']*)["\']','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']'+prop+'["\']','i'));return m?m[1]:'';}
+      var title=meta('og:title')||meta('twitter:title')||((html.match(/<title[^>]*>([^<]*)<\/title>/i)||[])[1]||'');
+      var image=meta('og:image')||meta('twitter:image')||'';
+      var desc=meta('og:description')||meta('description')||'';
+      function dec(s){var e=document.createElement('textarea');e.innerHTML=s||'';return e.value.trim();}
+      title=dec(title);desc=dec(desc);image=dec(image);
+      if(image&&!/^https?:/.test(image)){try{image=new URL(image,finalUrl||url).href;}catch(e){}}
+      if(title||image)done({ok:true,title:title,image:image,description:desc,resolved:finalUrl||url});
+      else done({ok:false});
+    }
+    var http=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CapacitorHttp;
+    if(http&&http.get){http.get({url:url,headers:{'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'}}).then(function(r){parse(String(r.data||''),r.url||url);}).catch(function(){done({ok:false});});}
+    else{fetch(url).then(function(r){return r.text().then(function(h){parse(h,r.url);});}).catch(function(){done({ok:false});});}
+    return ok();
+  },
   refreshMetadata:function(){return ok();},
   photo:function(){return{ok:false};},
   capturePick:function(){return{ok:false};},captureDiscard:function(){return ok();},

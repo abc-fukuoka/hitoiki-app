@@ -111,6 +111,22 @@ delegate = root / "App" / "AppDelegate.swift"
 src = delegate.read_text()
 if "pendingShare" not in src:
     helper = '''
+    func deliverClipboard() {
+        guard UIPasteboard.general.hasURLs || UIPasteboard.general.hasStrings else { return }
+        guard let raw = UIPasteboard.general.string, let m = raw.range(of: "https?://[^\\s]+", options: .regularExpression) else { return }
+        let url = String(raw[m])
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: "lastClipboardURL") == url { return }
+        defaults.set(url, forKey: "lastClipboardURL")
+        let escaped = url.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        for delay in [0.8, 2.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if let vc = self.window?.rootViewController as? CAPBridgeViewController {
+                    vc.bridge?.webView?.evaluateJavaScript("window.__mbClipboardUrl='\(escaped)';if(window.NativeEvents){NativeEvents({type:'shared',data:{url:'\(escaped)'}})}", completionHandler: nil)
+                }
+            }
+        }
+    }
     func deliverPendingShare() {
         let defaults = UserDefaults(suiteName: "''' + group_id + '''")
         guard let url = defaults?.string(forKey: "sharedURL"), !url.isEmpty else { return }
@@ -134,10 +150,10 @@ if "pendingShare" not in src:
     src = re.sub(r"(func application\(_ app: UIApplication, open url: URL[^{]*\{)",
                  r"\1\n        deliverPendingShare()", src, count=1)
     src = re.sub(r"(func applicationDidBecomeActive\(_ application: UIApplication\) \{)",
-                 r"\1\n        deliverPendingShare()", src, count=1)
+                 r"\1\n        deliverPendingShare(); deliverClipboard()", src, count=1)
     if "applicationDidBecomeActive" not in src:
         idx = src.rstrip().rfind("}")
-        src = src[:idx] + "\n    func applicationDidBecomeActive(_ application: UIApplication) { deliverPendingShare() }\n" + src[idx:]
+        src = src[:idx] + "\n    func applicationDidBecomeActive(_ application: UIApplication) { deliverPendingShare(); deliverClipboard() }\n" + src[idx:]
     delegate.write_text(src)
 
 # --- pbxproj manipulation ---
