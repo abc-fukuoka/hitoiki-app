@@ -45,7 +45,7 @@ jobs:
           rm -rf ios
           npm run prepare:ios
           npm run sync
-          grep -rlZ DT_TOOLCHAIN_DIR ios/App/Pods 2>/dev/null | xargs -0 sed -i '' 's/DT_TOOLCHAIN_DIR/TOOLCHAIN_DIR/g' || true; grep -r DT_TOOLCHAIN_DIR ios/App/Pods | head -3 || echo toolchain-fixed
+          find ios/App/Pods -type f \( -name '*.xcconfig' -o -name '*.pbxproj' \) -exec sed -i '' 's/DT_TOOLCHAIN_DIR/TOOLCHAIN_DIR/g' {} +; grep -r DT_TOOLCHAIN_DIR ios/App/Pods | head -3 || echo toolchain-fixed
           npm run prepare:ios
           plutil -replace ITSAppUsesNonExemptEncryption -bool false ios/App/App/Info.plist || plutil -insert ITSAppUsesNonExemptEncryption -bool false ios/App/App/Info.plist
           ls ios/App
