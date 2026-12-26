@@ -177,7 +177,7 @@
  // the last confirmed state and retry with backoff; they never mark the
  // user as free.
  async function refreshEntitlement(){
-  const b=billing();if(!b)return entitlement;
+  const b=billing();if(!b){storeConfirmed=true;confirmEntitlementState();return entitlement}
   // A new fetch supersedes any pending retry; a failure of this fetch
   // schedules a fresh one below. A successful apply clears it again
   // inside setEntitlement.
@@ -1257,7 +1257,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  async function loadAffiliate(){
   const generation=appsPromoGeneration;
   try{
-   const r=await fetch('https://abc-fukuoka.github.io/affiliate.json',{cache:'no-store'});
+   const r=await fetch('https://apps-abc.com/affiliate.json',{cache:'no-store'});
    if(!r.ok)return;
    const items=normalizeAffiliate(await r.json());
    if(generation!==appsPromoGeneration||dataBusy()||needsSetup)return;
@@ -1267,10 +1267,10 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    if(changed&&page==='rewards')render();
   }catch{}
  }
- const APPS_PROMO_URL='https://abc-fukuoka.github.io/apps-promo.json';
+ const APPS_PROMO_URL='https://apps-abc.com/apps-promo.json';
  const APPS_PROMO_CACHE='hitoiki.apps-promo';
  const APPS_PROMO_PACKAGE='jp.abc.hitoiki';
- const APPS_PROMO_DEFAULT=[{name:'PhotoClean',label:'写真整理アプリ',package:'jp.abc.phototidy',storeUrl:'https://play.google.com/store/apps/details?id=jp.abc.phototidy',iconUrl:'https://abc-fukuoka.github.io/phototidy-icon.png'}];
+ const APPS_PROMO_DEFAULT=[{name:'PhotoClean',label:'写真整理アプリ',package:'jp.abc.phototidy',storeUrl:'https://play.google.com/store/apps/details?id=jp.abc.phototidy',iconUrl:'https://apps-abc.com/phototidy-icon.png'}];
  const APPS_PROMO_REFRESH_MS=60000,APPS_PROMO_TIMEOUT_MS=5000,APPS_PROMO_MAX_BYTES=262144;
  function promoURL(value){
   if(typeof value!=='string'||value.length>2048)return '';

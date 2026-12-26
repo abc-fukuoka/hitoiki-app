@@ -38,7 +38,7 @@ textarea {resize:vertical}
 .num {font-family:inherit; font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:.005em}
 body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
 #app {
-  width:min(100%,620px);height:100vh;height:100dvh;max-height:100dvh;
+  width:min(100%,620px);height:100%;max-height:100%;
   margin:auto;padding:env(safe-area-inset-top) 0 0;
   display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
   grid-template-areas:"head" "content" "nav" "banner";
@@ -219,7 +219,7 @@ dialog::backdrop {background:#1a2b2559}
 }
 :root{--laurel:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2060%2094%22%3E%3Cg%20fill%3D%22%23c99739%22%3E%3Cpath%20d%3D%22M46%2089Q2%2059%2032%208Q7%2060%2047%2087Z%22%2F%3E%3Cg%20transform%3D%22translate%2830%2015%29%20rotate%2837%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate%2824%2025%29%20rotate%2824%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate%2820%2036%29%20rotate%289%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate%2818%2047%29%20rotate%28-8%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate%2820%2058%29%20rotate%28-22%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate%2825%2069%29%20rotate%28-38%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate%2832%2078%29%20rotate%28-53%29%22%3E%3Cpath%20d%3D%22M0%202Q-12%20-3%20-10%20-15Q-1%20-11%200%202ZM1%204Q2%20-6%2011%20-10Q13%20-1%201%204Z%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3C%2Fsvg%3E")}
 
-#sheet {padding:18px}#sheet .sheetHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}#dismiss{font-size:24px}#toast{position:fixed;bottom:15%;left:50%;transform:translateX(-50%);max-width:90vw;background:#254d3d;color:white;padding:9px 15px;border-radius:12px;z-index:99;pointer-events:none}.trialAd{padding:3rem;text-align:center;background:#f2f1eb}.brand img{object-fit:contain;height:32px}
+#sheet {padding:18px}#sheet .sheetHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}#dismiss{font-size:24px}#dismiss:focus{outline:none}#toast{position:fixed;bottom:15%;left:50%;transform:translateX(-50%);max-width:90vw;background:#254d3d;color:white;padding:9px 15px;border-radius:12px;z-index:99;pointer-events:none}.trialAd{padding:3rem;text-align:center;background:#f2f1eb}.brand img{object-fit:contain;height:32px}
 
 .offerSlot .offer a > .offerLinkText.soft {display:block;align-self:flex-start;margin:2px 0}
 

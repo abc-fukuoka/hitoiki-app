@@ -47,7 +47,7 @@
   function safeURL(raw,image=false){
     if(!raw)return '';
     if(image&&/^data:image\/(jpeg|png|webp);base64,[a-z\d+/=]+$/i.test(raw))return raw;
-    try{const u=new URL(raw,location.href);return (u.protocol==='https:'||u.origin===location.origin&&/^https?:$/.test(u.protocol))?u.href:''}catch{return ''}
+    try{const u=new URL(raw,location.href);return (u.protocol==='https:'||u.origin===location.origin)?u.href:''}catch{return ''}
   }
   function fit(g,label,x,y,max,size,color='#19382c',weight=650,align='center',family='system-ui,sans-serif'){
     label=String(label??'');g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;
@@ -96,7 +96,7 @@
   function getImage(url){
     if(!url)return null;
     if(!images.has(url)){
-      const i=new Image();i.crossOrigin='anonymous';i.onload=()=>{lastPaint='';if(active&&liveCanvas?.isConnected)tick(active)};i.onerror=()=>{};
+      const i=new Image();if(/^https:/.test(url)&&!url.startsWith(location.origin))i.crossOrigin='anonymous';i.onload=()=>{lastPaint='';if(active&&liveCanvas?.isConnected)tick(active)};i.onerror=()=>{};
       images.set(url,i);i.src=url;
       if(images.size>4)images.delete(images.keys().next().value);
     }return images.get(url);
@@ -292,8 +292,8 @@
     let frozen;
     try{frozen=awardKey?await awardSnapshot(c,awardKey,trophy):snap(c)}
     catch{c.notify?.(tr(c,'imageFailed'));return}
-    // Pad to 4:5 (1080x1350) with contain so SNS/story never crops sides.
-    try{const pad=document.createElement('canvas');pad.width=1080;pad.height=1350;const pg=pad.getContext('2d');pg.fillStyle='#fcf9f0';pg.fillRect(0,0,1080,1350);const sc=Math.min(1080/frozen.width,1350/frozen.height);const dw=frozen.width*sc,dh=frozen.height*sc;pg.drawImage(frozen,(1080-dw)/2,(1350-dh)/2,dw,dh);frozen=pad}catch{}
+    // Pad to story size 9:16 (1080x1920) full-screen, contain so nothing crops.
+    try{const pad=document.createElement('canvas');pad.width=1080;pad.height=1920;const pg=pad.getContext('2d');pg.fillStyle='#fcf9f0';pg.fillRect(0,0,1080,1920);const sc=Math.min(1080/frozen.width,1920/frozen.height);const dw=frozen.width*sc,dh=frozen.height*sc;pg.drawImage(frozen,(1080-dw)/2,(1920-dh)/2,dw,dh);frozen=pad}catch{}
     const root=sheet(c,tr(c,'share'));if(!root)return;
     const frozenCtx={...c,s:{...c.s},stats:{...c.stats}};
     let kind=trophy?'trophy':c.s.goal&&c.stats.progress>=100?'goal':(c.stats.priorBest>0&&c.stats.seconds>=c.stats.priorBest)?'best':c.stats.total>0&&c.stats.reductionReady&&c.stats.reduction>0?'reduction':c.stats.saved>0?'savings':'streak';
