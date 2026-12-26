@@ -17,7 +17,7 @@
   -webkit-text-size-adjust: 100%;
 }
 *,*::before,*::after {box-sizing:border-box}
-html,body {margin:0;height:100%;min-width:0;overscroll-behavior:none}
+html,body {margin:0;height:100%;min-width:0;overscroll-behavior:none;position:fixed;inset:0;width:100%}
 body {overflow:hidden;background:#f4f2ed}
 body,dialog,button,input,textarea,select {color:var(--ink)}
 button,input,select,textarea {font:inherit}
@@ -127,7 +127,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .rewardGoalDetails .num {white-space:nowrap}
 .progress {height:clamp(7px,1.45dvh,13px);position:relative;overflow:hidden;border-radius:99px;background:#dedccf}
 .progress>i,.progress>span {display:block;height:100%;max-width:100%;border-radius:inherit;background:linear-gradient(90deg,#398046,#77a260)}
-#main[data-page=setup] {overflow-y:auto}
+#main[data-page=setup] {overflow:hidden}
 .initialSetup {margin:12px auto;padding:clamp(12px,4vw,24px);max-width:460px}
 .offerGrid {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;flex:1 1 0;min-height:0;gap:2px}
 .offerSlot {min-height:0;align-self:stretch;touch-action:pan-y}
