@@ -52,6 +52,8 @@
       if(title||image)done({ok:true,title:title,image:image,description:desc,resolved:finalUrl||url});
       else done({ok:false});
     }
+    // oEmbed fallback (YouTube etc, CORS-friendly)
+    if(/youtube\.com|youtu\.be/.test(url)){fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(url)).then(function(r){return r.json();}).then(function(j){done({ok:true,title:j.title||'',image:j.thumbnail_url||'',description:'',resolved:url});}).catch(function(){done({ok:false});});return ok();}
     var http=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CapacitorHttp;
     if(http&&http.get){http.get({url:url,headers:{'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'}}).then(function(r){parse(String(r.data||''),r.url||url);}).catch(function(){done({ok:false});});}
     else{fetch(url).then(function(r){return r.text().then(function(h){parse(h,r.url);});}).catch(function(){done({ok:false});});}
