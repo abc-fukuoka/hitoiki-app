@@ -1,12 +1,17 @@
 name: iOS TestFlight
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        default: macbook-neo
+        options: [macbook-neo, macos-15-intel]
 jobs:
   build:
     # Proven route (run 15 success). Queue timeouts 2026-12-26 on
     # xcode-27 / macos-15-intel / macos-15 were runner capacity.
     # Revisit Xcode 27 / iOS 27 SDK before Apr 2027 (Apple ITMS-90725).
-    runs-on: [self-hosted, macOS, ARM64, macbook-neo]
+    runs-on: ${{ inputs.runner == 'macos-15-intel' && 'macos-15-intel' || fromJSON('["self-hosted","macOS","ARM64","macbook-neo"]') }}
     timeout-minutes: 60
     env:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -33,7 +38,7 @@ jobs:
       - name: Build web bundle and prepare iOS
         run: |
           STORE_CONFIG_PLATFORM=ios node scripts/write-store-config.mjs
-          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH="$HOME/.gem/ruby/2.6.0/bin:$PATH"; command -v pod || { gem install nap -v 1.1.1 --user-install && gem install ffi -v 1.17.4 --user-install && gem install cocoapods -v 1.14.3 --user-install; }; pod --version
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH="$HOME/.gem/ruby/2.6.0/bin:$PATH"; command -v pod || { gem install nap -v 1.1.1 --user-install && gem install ffi -v 1.15.5 --user-install && gem install cocoapods -v 1.12.1 --user-install; }; pod --version
           bash scripts/build-bundle.sh
           cd native
           npm ci
