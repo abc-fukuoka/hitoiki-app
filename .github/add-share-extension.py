@@ -152,10 +152,10 @@ if "pendingShare" not in src:
     src = re.sub(r"(func application\(_ app: UIApplication, open url: URL[^{]*\{)",
                  r"\1\n        deliverPendingShare()", src, count=1)
     src = re.sub(r"(func applicationDidBecomeActive\(_ application: UIApplication\) \{)",
-                 r"\1\n        deliverPendingShare(); deliverClipboard()", src, count=1)
+                 r"\1\n        deliverPendingShare()", src, count=1)
     if "applicationDidBecomeActive" not in src:
         idx = src.rstrip().rfind("}")
-        src = src[:idx] + "\n    func applicationDidBecomeActive(_ application: UIApplication) { deliverPendingShare(); deliverClipboard() }\n" + src[idx:]
+        src = src[:idx] + "\n    func applicationDidBecomeActive(_ application: UIApplication) { deliverPendingShare() }\n" + src[idx:]
     delegate.write_text(src)
 
 # --- pbxproj manipulation ---

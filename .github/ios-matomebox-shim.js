@@ -39,24 +39,44 @@
   clipboard:function(){return ok({url:window.__mbClipboardUrl||'',title:''});},
   extract:function(d){var m=String(d.text||'').match(/https?:\/\/[^\s]+/);return ok({url:m?m[0]:''});},
   preview:function(d){
-    var url=d.url,req=d.request;
-    function done(r){try{window.NativeEvents({type:'preview',data:Object.assign({request:req,url:url},r)});}catch(e){}}
+    var url=d.url,req=d.request,doneFlag=false;
+    function done(r){if(doneFlag)return;doneFlag=true;try{window.NativeEvents({type:'preview',data:Object.assign({request:req,url:url},r)});}catch(e){}}
+    function dec(x){var e=document.createElement('textarea');e.innerHTML=x||'';return e.value.trim();}
     function parse(html,finalUrl){
       function meta(prop){var m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]*content=["\']([^"\']*)["\']','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']'+prop+'["\']','i'));return m?m[1]:'';}
-      var title=meta('og:title')||meta('twitter:title')||((html.match(/<title[^>]*>([^<]*)<\/title>/i)||[])[1]||'');
-      var image=meta('og:image')||meta('twitter:image')||'';
-      var desc=meta('og:description')||meta('description')||'';
-      function dec(s){var e=document.createElement('textarea');e.innerHTML=s||'';return e.value.trim();}
-      title=dec(title);desc=dec(desc);image=dec(image);
+      var title=dec(meta('og:title')||meta('twitter:title')||((html.match(/<title[^>]*>([^<]*)<\/title>/i)||[])[1]||''));
+      var image=dec(meta('og:image')||meta('twitter:image')||'');
+      var desc=dec(meta('og:description')||meta('description')||'');
       if(image&&!/^https?:/.test(image)){try{image=new URL(image,finalUrl||url).href;}catch(e){}}
-      if(title||image)done({ok:true,title:title,image:image,description:desc,resolved:finalUrl||url});
-      else done({ok:false});
+      if(title||image){done({ok:true,title:title,image:image,description:desc,resolved:finalUrl||url});return true;}
+      return false;
     }
-    // oEmbed fallback (YouTube etc, CORS-friendly)
-    if(/youtube\.com|youtu\.be/.test(url)){fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(url)).then(function(r){return r.json();}).then(function(j){done({ok:true,title:j.title||'',image:j.thumbnail_url||'',description:'',resolved:url});}).catch(function(){done({ok:false});});return ok();}
+    function microlink(){
+      fetch('https://api.microlink.io/?url='+encodeURIComponent(url)).then(function(r){return r.json();}).then(function(j){
+        var m=(j&&j.data)||{};var img=(m.image&&m.image.url)||'';
+        if(m.title||img)done({ok:true,title:m.title||'',image:img,description:m.description||'',resolved:m.url||url});
+        else done({ok:false});
+      }).catch(function(){done({ok:false});});
+    }
+    function viaFetch(){
+      fetch(url,{headers:{'Accept':'text/html'}}).then(function(r){return r.text().then(function(h){if(!parse(h,r.url))microlink();});}).catch(microlink);
+    }
+    if(/youtube\.com|youtu\.be/.test(url)){
+      fetch('https://noembed.com/embed?url='+encodeURIComponent(url)).then(function(r){return r.json();}).then(function(j){
+        if(j.title)done({ok:true,title:j.title,image:j.thumbnail_url||'',description:'',resolved:url});else microlink();
+      }).catch(microlink);
+      return ok();
+    }
     var http=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CapacitorHttp;
-    if(http&&http.get){http.get({url:url,headers:{'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'}}).then(function(r){parse(String(r.data||''),r.url||url);}).catch(function(){done({ok:false});});}
-    else{fetch(url).then(function(r){return r.text().then(function(h){parse(h,r.url);});}).catch(function(){done({ok:false});});}
+    if(http&&(http.get||http.request)){
+      var call=http.get?http.get({url:url,headers:{'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','Accept':'text/html'}})
+                       :http.request({method:'GET',url:url,headers:{'Accept':'text/html'}});
+      Promise.resolve(call).then(function(r){
+        var data=(r&&r.data!=null)?(typeof r.data==='string'?r.data:JSON.stringify(r.data)):'';
+        if(!data||!parse(data,(r&&r.url)||url))viaFetch();
+      }).catch(viaFetch);
+    } else viaFetch();
+    setTimeout(function(){if(!doneFlag)microlink();},12000);
     return ok();
   },
   refreshMetadata:function(){return ok();},
@@ -78,6 +98,22 @@
   feedbackCopy:function(){return ok();},
   adPrivacy:function(){return ok();},ackShare:function(){return ok();},background:function(){return ok();}
  };
+ function pasteSupport(){
+   var st=document.createElement('style');
+   st.textContent='input,textarea{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;font-size:16px}';
+   document.head.appendChild(st);
+   var row=document.querySelector('.urlrow'),input=document.getElementById('url');
+   if(!row||!input||document.getElementById('paste-url'))return;
+   var b=document.createElement('button');b.id='paste-url';b.type='button';b.textContent='貼り付け';
+   b.style.cssText='flex-shrink:0;padding:0 10px;color:#128c83;font-size:14px';
+   b.onclick=function(){
+     function apply(t){var m=String(t||'').match(/https?:\/\/[^\s]+/);input.value=m?m[0]:String(t||'').trim();input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}
+     if(navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(apply).catch(function(){input.focus();});}
+     else input.focus();
+   };
+   row.appendChild(b);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',pasteSupport);else pasteSupport();
  window.Native={call:function(method,json){var d={};try{d=JSON.parse(json||'{}');}catch(e){}
    var fn=methods[method]; var r=fn?fn(d):{ok:false,error:'未対応の操作です'};
    return JSON.stringify(r);}};
