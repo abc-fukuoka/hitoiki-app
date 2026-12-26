@@ -34,7 +34,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - name: Build web bundle and prepare iOS
         run: |
           STORE_CONFIG_PLATFORM=ios node scripts/write-store-config.mjs
