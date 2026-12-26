@@ -495,7 +495,7 @@
     if(!displayedAds.has(key)){displayedAds.add(key);Promise.resolve(c.api('/api/ad-event',{id:a.id,kind:'view'})).catch(()=>displayedAds.delete(key))}
     return ad;
   }
-  let selectedOffer='';
+  let selectedOffer='',promoPage=0;
   function offersCarousel(c,items){
     const list=items.filter(a=>a&&a.id&&safeURL(a.url||a.affiliateURL||a.affiliateUrl));
     if(!list.length)return null;
@@ -561,7 +561,7 @@
       if(Array.isArray(promos)&&promos.length){
         const section=el('section','appsPromoSection');
         section.append(el('h2','',tr(c,'recommendedApps')));
-        const list=el('div','appsPromoList');
+        const list=el('div','appsPromoList'),cards=[];
         for(const app of promos){
           const url=safeURL(app.storeUrl);if(!url)continue;
           const link=el('a','appsPromoRow');link.href=url;link.target='_blank';link.rel='noopener noreferrer';
@@ -573,9 +573,53 @@
           }
           const text=el('span');text.append(el('strong','',app.name));
           if(app.label)text.append(el('small','',app.label));
-          link.append(text);list.append(link);
+          link.append(text);cards.push(link);
         }
-        if(list.children.length){section.append(list);page.append(section)}
+        if(cards.length){
+          // Three icon-size cards per page; the 4th onward slides in
+          // from the right, with PR-style dots below.
+          const pages=[];
+          for(let i=0;i<cards.length;i+=3){
+            const pageEl=el('div','appsPromoPage');
+            pageEl.append(...cards.slice(i,i+3));list.append(pageEl);pages.push(pageEl);
+          }
+          section.append(list);
+          if(pages.length>1){
+            const controls=el('div','offerControls appsPromoControls'),positions=el('div','offerDots'),dots=[];
+            let current=Math.min(promoPage,pages.length-1);
+            const mark=()=>dots.forEach((dot,n)=>dot.setAttribute('aria-current',n===current?'true':'false'));
+            const go=i=>{
+              current=(i+pages.length)%pages.length;promoPage=current;mark();
+              list.scrollTo({left:current*list.clientWidth,behavior:'smooth'});
+            };
+            const previous=button('‹',()=>go(current-1),'soft'),next=button('›',()=>go(current+1),'soft');
+            previous.setAttribute('aria-label',tr(c,'setupBack'));next.setAttribute('aria-label',tr(c,'setupNext'));
+            pages.forEach((_,i)=>{const dot=button('',()=>go(i),'offerDot');dot.setAttribute('aria-label',(i+1)+' / '+pages.length);dots.push(dot);positions.append(dot)});
+            controls.append(previous,positions,next);section.append(controls);mark();
+            let ticking=false;
+            list.addEventListener('scroll',()=>{
+              if(ticking||!list.clientWidth)return;ticking=true;
+              requestAnimationFrame(()=>{ticking=false;
+                const i=Math.max(0,Math.min(pages.length-1,Math.round(list.scrollLeft/list.clientWidth)));
+                if(i!==current){current=i;promoPage=i;mark()}
+              });
+            },{passive:true});
+            let start,swipedAt=0;
+            list.addEventListener('touchstart',event=>{
+              const touch=event.changedTouches[0];start=touch?{x:touch.clientX,y:touch.clientY}:null;
+            },{passive:true});
+            list.addEventListener('touchend',event=>{
+              const touch=event.changedTouches[0];if(!start||!touch)return;
+              const dx=touch.clientX-start.x,dy=touch.clientY-start.y;start=null;
+              if(Math.abs(dx)>=35&&Math.abs(dx)>Math.abs(dy))swipedAt=Date.now();
+            },{passive:true});
+            list.addEventListener('click',event=>{
+              if(Date.now()-swipedAt<320){event.preventDefault();event.stopImmediatePropagation()}
+            },true);
+            if(current)requestAnimationFrame(()=>{list.scrollLeft=current*list.clientWidth});
+          }
+          page.append(section);
+        }
       }
     }
     host.replaceChildren(page);if(!capture)rewardLive=fields;updateReward(c,fields);

@@ -205,3 +205,29 @@ test('malformed affiliate scalar fields cannot crash the live view',async()=>{
  const a=await start({capacitor:billing(free),seed:l=>l.setItem(AFF,JSON.stringify([{...product,title:{toString:0},price:{toString:0},description:{toString:0},format:{toString:0},image:'javascript:alert(1)'}]))});
  await go(a,1);assert.ok(has(page(a),'goalCard'));assert.ok(has(page(a),'offerGrid'));assert.equal(a.app.ctx.appliedAds()[0].price,undefined);assert.equal(a.app.ctx.appliedAds()[0].image,undefined);
 });
+test('recommended apps: three per page, dots below for the rest',async()=>{
+ const apps=Array.from({length:7},(_,i)=>({name:'App'+i,package:'test.example.app'+i,storeUrl:'https://play.google.com/store/apps/details?id=test.example.app'+i}));
+ const a=await start({capacitor:billing(paid)});
+ a.runtime.fetch=async()=>response(apps);
+ await go(a,1);
+ const pages=all(page(a),'appsPromoPage');
+ assert.deepEqual(pages.map(p=>p.children.length),[3,3,1]);
+ assert.equal(all(page(a),'appsPromoRow').length,7);
+ const dots=all(page(a),'offerDot');
+ assert.equal(dots.length,3);
+ assert.equal(dots[0].attributes['aria-current'],'true');
+ const list=has(page(a),'appsPromoList');list.clientWidth=300;list.scrollLeft=0;
+ let scrolled=null;list.scrollTo=o=>{scrolled=o;list.scrollLeft=o.left};
+ dots[2].onclick();assert.equal(scrolled.left,600);
+ assert.equal(dots[2].attributes['aria-current'],'true');
+ const css=fs.readFileSync(path.join(source,'app.css'),'utf8');
+ assert.match(css,/\.appsPromoPage \{[^}]*grid-template-columns:repeat\(3/);
+ assert.match(css,/\.appsPromoList \{[^}]*scroll-snap-type:x mandatory/);
+});
+test('recommended apps: three or fewer show no dots',async()=>{
+ const a=await start({capacitor:billing(paid)});
+ a.runtime.fetch=async()=>response([photo,own]);
+ await go(a,1);
+ assert.equal(all(page(a),'appsPromoPage').length,1);
+ assert.equal(all(page(a),'offerDot').length,0);
+});
