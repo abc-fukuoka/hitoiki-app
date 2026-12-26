@@ -56,7 +56,7 @@ def setup():
     cert = call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {"certificateType": "IOS_DISTRIBUTION", "csrContent": csr}}})["data"]
     cert_id = cert["id"]
     open("/tmp/dist.cer", "wb").write(base64.b64decode(cert["attributes"]["certificateContent"]))
-    bundles = call("GET", f"/bundleIds?filter[identifier]={BUNDLE}")["data"]
+    bundles = [b for b in call("GET", f"/bundleIds?filter[identifier]={BUNDLE}")["data"] if b["attributes"]["identifier"] == BUNDLE]
     bundle_id = bundles[0]["id"]
     # App Groups capability (for share extension) - ignore failures
     try:
@@ -81,7 +81,7 @@ def setup():
     ext_profile_name = ""
     ext_bundle = os.environ.get("EXT_BUNDLE", "")
     if ext_bundle:
-        eb = call("GET", f"/bundleIds?filter[identifier]={ext_bundle}")["data"]
+        eb = [b for b in call("GET", f"/bundleIds?filter[identifier]={ext_bundle}")["data"] if b["attributes"]["identifier"] == ext_bundle]
         if not eb:
             eb = [call("POST", "/bundleIds", {"data": {"type": "bundleIds", "attributes": {"identifier": ext_bundle, "name": "MatomeBox ShareExtension", "platform": "IOS"}}})["data"]]
         ext_id = eb[0]["id"]
