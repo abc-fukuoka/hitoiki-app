@@ -101,11 +101,13 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .secondary,.outline,.soft {color:var(--ink);background:linear-gradient(145deg,#fffdf7,#f7f1e5);box-shadow:var(--shadow)}
 .homeActions .primary {border-radius:99px;font-size:clamp(16px,2.4dvh,21px)}
 .homeActions .primary,.homeActions .secondary {min-height:clamp(36px,6.4dvh,56px)}
+.homeActions button {white-space:nowrap;overflow:hidden;padding-inline:4px}
+.homeActions button:last-child {font-size:clamp(11px,3.6vw,16px);letter-spacing:-.02em}
 .bottomNav {min-width:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px 5px 2px;background:#fcfaf3;border-top:1px solid #e5dfd1}
-.bottomNav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:clamp(38px,6.6dvh,58px);padding:3px 1px;color:#5e685f;font-size:clamp(11px,1.65dvh,14px);line-height:1.1;overflow-wrap:anywhere}
+.bottomNav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-width:0;min-height:clamp(40px,6dvh,52px);padding:2px 1px;color:#5e685f;font-size:clamp(11px,1.65dvh,14px);line-height:1.1;overflow-wrap:anywhere}
 .bottomNav button[aria-current=page],.bottomNav button.active {color:#2f6f3e;font-weight:780}
 .navIcon {display:grid;place-items:center;font-size:22px;line-height:1}
-.adBanner {margin:0;align-self:end;display:grid;place-items:center;min-height:60px;padding:0;border-radius:0;background:transparent;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
+.adBanner {margin:0;align-self:end;display:grid;place-items:center;height:60px;min-height:60px;flex:none;padding:0;border-radius:0;background:transparent;color:#686c64;font-size:clamp(11px,1.6dvh,14px);letter-spacing:.035em}
 .balance,.goalCard {padding:clamp(9px,2.1dvh,20px) clamp(12px,3.5vw,22px);min-width:0}
 .balance {position:relative;isolation:isolate;text-align:center}
 .balance::before,.balance::after {height:60%;max-width:12%;z-index:-1}
@@ -148,7 +150,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .offerDot[aria-current=true]::before {background:#426854}
 
 .offer {min-width:0;display:grid;gap:3px;align-content:start;border:1px solid var(--line);background:#fffcf4;border-radius:14px;overflow:hidden;padding:5px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
-.offer img {width:100%;height:clamp(52px,15dvh,150px);object-fit:contain;border-radius:8px}
+.offer img {width:100%;height:clamp(52px,11dvh,92px);object-fit:contain;border-radius:8px}
 .offer .num {font-size:clamp(14px,2dvh,19px)}
 .offer .pr,.pr {display:inline-block;width:fit-content;padding:1px 5px;border-radius:5px;background:#ede9de;color:#585f56;font:600 11px/1.3 system-ui}
 .settings {justify-content:flex-start}
@@ -163,7 +165,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .appsPromoList::-webkit-scrollbar {display:none}
 .appsPromoRow {flex:0 0 min(78%,300px);scroll-snap-align:start;display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;padding:5px;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:14px;background:#fffcf4;overflow:hidden}
 .appsPromoRow:only-child {flex-basis:100%}
-.appsPromoRow img {width:100%;height:clamp(40px,9dvh,90px);flex:none;object-fit:contain;border-radius:8px}
+.appsPromoRow img {width:100%;height:clamp(34px,6.5dvh,54px);flex:none;object-fit:contain;border-radius:8px}
 .appsPromoRow span {min-width:0}
 .appsPromoRow strong,.appsPromoRow small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .appsPromoRow small {color:var(--muted);font-size:.8rem}
@@ -230,7 +232,7 @@ dialog::backdrop {background:#1a2b2559}
 .awardIcon {display:block;object-fit:contain;aspect-ratio:1;height:auto;max-width:100%;margin-inline:auto}
 .trophyList .goalCard {justify-items:center}
 .postAward .awardIcon {width:32px;max-width:100%}
-.appsPromoSection{margin-top:2px}.appsPromoSection h2{margin:0 0 8px;font-size:1rem}
+.appsPromoSection{margin-top:0}.appsPromoSection h2{margin:0 0 3px;font-size:.95rem;line-height:1.2}
 
 /* Keep normal one-screen layouts. Only overflow within main may scroll
    when the device is short or the server adds more recommendations. */
@@ -242,3 +244,18 @@ dialog::backdrop {background:#1a2b2559}
 @media(orientation:landscape) and (max-height:580px){
   .rewards>.offerGrid,.rewards>.appsPromoSection {grid-column:1/-1}
 }
+
+/* One fixed page: rewards must end above nav+banner, nothing clipped. */
+.rewards {gap:clamp(4px,.8dvh,8px)}
+.rewards .goalCard h3 {font-size:clamp(17px,2.8dvh,24px)}
+.rewards .offerGrid {flex:1 1 auto;min-height:0}
+.rewards .offerSlot {overflow:hidden}
+.rewards .offer {height:100%}
+.rewards .offerControls>button {min-height:24px}
+
+/* Dialogs never move sideways: fixed inside screen, vertical scroll only. */
+dialog {width:min(480px,calc(100vw - 24px));max-width:calc(100vw - 24px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+dialog .sheet,dialog .stack,dialog .field,dialog form {min-width:0;max-width:100%}
+dialog input,dialog select,dialog textarea {width:100%;max-width:100%;min-width:0}
+dialog p,dialog h2,dialog label {overflow-wrap:anywhere}
+dialog .appsPromoList {overflow-x:auto;touch-action:pan-x pan-y}

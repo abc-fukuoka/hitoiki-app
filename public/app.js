@@ -500,7 +500,7 @@ window.addEventListener('touchstart',noteUserInteraction,{capture:true,passive:t
 window.addEventListener('keydown',noteUserInteraction,{capture:true});
  function safeAreaBottom(){try{const probe=document.createElement('div');probe.style.cssText='position:fixed;bottom:0;height:env(safe-area-inset-bottom,0px);visibility:hidden';document.body.append(probe);const h=probe.offsetHeight||0;probe.remove();return h}catch{return 0}}
  // The banner is below the navigation, flush with the native bottom.
- function bannerBottomMargin(){return 0}
+ function bannerBottomMargin(){return globalThis.Capacitor?.getPlatform?.()==='ios'?-safeAreaBottom():0} // iOS plugin anchors to safe area; negative margin puts banner flush with physical bottom
  let bannerSizePlugin=null,bannerSizePending=null;
  async function installBannerSizeListener(admob){
   if(typeof admob.addListener!=='function')return;
@@ -509,8 +509,8 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   bannerSizePending=(async()=>{
    try{await admob.addListener('bannerAdSizeChanged',size=>{
     const height=size?.height;
-    if(typeof height!=='number'||!Number.isFinite(height)||height<0||height>1000)return;
-    const spacer=$('.adBanner');if(spacer)spacer.style.minHeight=Math.ceil(height)+'px';
+    if(typeof height!=='number'||!Number.isFinite(height)||height<0||height>1000||(height>0&&height<30))return;
+    const spacer=$('.adBanner');if(spacer){spacer.style.height=Math.ceil(height)+'px';spacer.style.minHeight=Math.ceil(height)+'px'}
    })}catch{bannerSizePlugin=null}
   })();
   return bannerSizePending;
