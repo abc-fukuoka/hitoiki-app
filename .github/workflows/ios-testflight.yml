@@ -45,6 +45,7 @@ jobs:
           rm -rf ios
           npm run prepare:ios
           npm run sync
+          grep -rl DT_TOOLCHAIN_DIR ios/App/Pods 2>/dev/null | xargs sed -i '' 's/DT_TOOLCHAIN_DIR/TOOLCHAIN_DIR/g' || true
           npm run prepare:ios
           plutil -replace ITSAppUsesNonExemptEncryption -bool false ios/App/App/Info.plist || plutil -insert ITSAppUsesNonExemptEncryption -bool false ios/App/App/Info.plist
           ls ios/App
