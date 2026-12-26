@@ -205,7 +205,7 @@
       const close = () => node.close();
       const exit = control('×',close,'iconBtn'); exit.setAttribute('aria-label',t('close'));
       heading.append(el('h2','',t(key)),exit); sheet.append(heading,fields,message); node.append(sheet);
-      node.addEventListener('close',()=>{node.remove();ctx.naturalBreak?.('dialog')},{once:true}); document.body.append(node); node.showModal();
+      node.addEventListener('close',()=>{node.remove();ctx.naturalBreak?.('dialog')},{once:true}); node.tabIndex=-1; document.body.append(node); node.showModal(); node.focus?.({preventScroll:true});
       function act(label,fn,cls='primary') {
         const b = control(t(label),async () => {
           try { await fn(); } catch(e) {message.textContent = errorText(e,key);}

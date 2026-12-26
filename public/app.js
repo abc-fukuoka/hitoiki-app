@@ -1204,7 +1204,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
   render();await refresh();
   billingInit();loadAffiliate();await requestNotifyPermission();scheduleAchievements();preloadAppOpen();
  }
- function dialog(title,html){$('#sheet h2').textContent=title;$('#fields').innerHTML=html;$('#dismiss').setAttribute('aria-label',t('close'));if(!sheet.open)sheet.showModal()}
+ function dialog(title,html){$('#sheet h2').textContent=title;$('#fields').innerHTML=html;$('#dismiss').setAttribute('aria-label',t('close'));if(!sheet.open){sheet.tabIndex=-1;sheet.showModal();sheet.focus?.({preventScroll:true})}}
  function close(){sheet.close()}
  $('#dismiss').onclick=close;
  sheet.addEventListener?.('close',()=>naturalBreak('dialog'));

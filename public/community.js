@@ -45,7 +45,7 @@
     .ht-board-dialog{color-scheme:light;border:1px solid #d9dfd5;background:#fffdf6;color:#293d32;border-radius:16px;padding:1.1rem;max-width:min(94vw,28rem);width:24rem;box-sizing:border-box;max-height:90dvh;overflow:auto}
     .ht-board-dialog::backdrop{background:#112a2266}.ht-board-dialog h3{margin:.1rem 0 .75rem}.ht-board-dialog .fields{display:grid;gap:.65rem}
     .ht-board-dialog label{display:grid;gap:.2rem;font-size:.92rem}.ht-board-dialog label.check{display:flex;align-items:center;gap:.45rem}
-    .ht-board-dialog input:not([type=checkbox]),.ht-board-dialog textarea{width:100%;box-sizing:border-box;font:inherit;border:1px solid #b9c7b8;border-radius:.5rem;background:white;color:#24382d;padding:.45rem}
+    .ht-board-dialog input:not([type=checkbox]),.ht-board-dialog textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;border:1px solid #b9c7b8;border-radius:.5rem;background:white;color:#24382d;padding:.45rem}
     .ht-board-dialog textarea{min-height:5rem;resize:vertical}.ht-board-dialog .dialogActions{margin-top:.8rem;display:flex;justify-content:flex-end;gap:.4rem}
     .ht-board-dialog details{font-size:.85rem}.ht-board .boardEmpty{padding:1rem;background:#fff;border-radius:.75rem}
   `;
@@ -99,7 +99,7 @@
     node.append(el('h3','',title),fields,err,actions);
     node.addEventListener('close',() => node.remove(),{once:true});
     document.body.append(node);
-    node.showModal();
+    node.tabIndex=-1; node.showModal(); node.focus?.({preventScroll:true});
     return {fields,err,actions,close};
   }
   function labeled(text, field, checkbox = false) {

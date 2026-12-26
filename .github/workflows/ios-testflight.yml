@@ -13,6 +13,12 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      RC_API_KEY_IOS: ${{ secrets.RC_API_KEY_IOS }}
+      ADMOB_IOS_APP_ID: ${{ secrets.ADMOB_IOS_APP_ID }}
+      ADMOB_IOS_BANNER: ${{ secrets.ADMOB_IOS_BANNER }}
+      ADMOB_IOS_INTERSTITIAL: ${{ secrets.ADMOB_IOS_INTERSTITIAL }}
+      ADMOB_IOS_INTERSTITIAL_VIDEO: ${{ secrets.ADMOB_IOS_INTERSTITIAL_VIDEO }}
+      ADMOB_IOS_APPOPEN: ${{ secrets.ADMOB_IOS_APPOPEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,6 +26,7 @@ jobs:
           node-version: 22
       - name: Build web bundle and prepare iOS
         run: |
+          STORE_CONFIG_PLATFORM=ios node scripts/write-store-config.mjs
           bash scripts/build-bundle.sh
           cd native
           npm ci
