@@ -436,7 +436,7 @@
   let rewardLive;
   function updateReward(c,r=rewardLive){
     if(!r)return;
-    const g=c.s.goal,s=c.stats;r.balance.textContent=c.money(s.saved);
+    const g=c.s.goal,s=c.stats;if(r.balance)r.balance.textContent=c.money(s.saved);
     if(!g||!r.pct)return;
     const prog=Math.max(0,Number(s.progress)||0),current=Math.max(0,s.saved);
     const goalAmount=Number.isFinite(s.goalAmount)&&s.goalAmount>0?s.goalAmount:g.amount;
@@ -528,10 +528,9 @@
     show(index);return root;
   }
   function mountedRewards(host,c,capture=false){
-    const page=el('section','rewards'),balance=el('section','balance'),value=el('strong','value num');
-    balance.append(el('h2','',tr(c,'saved')),value);const goal=el('section','goalCard'),header=el('div','between');
+    const page=el('section','rewards');const goal=el('section','goalCard'),header=el('div','between');
     header.append(el('h2','',tr(c,'goal')));if(!capture)header.append(button('✎ '+tr(c,'editGoal'),()=>editGoal(active),'soft'));
-    goal.append(header);const fields={balance:value};let g=c.s.goal;
+    goal.append(header);const fields={};let g=c.s.goal;
     if(g&&g.amount>0){
       const content=el('div','rewardGoalContent'),details=el('div','rewardGoalDetails');
       const title=el('h3','',g.name);title.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis';title.title=g.name;details.append(title);
@@ -540,7 +539,7 @@
       const achieved=el('p'),pct=el('strong','num'),bar=el('i'),track=el('div','progress'),left=el('p');
       track.setAttribute('role','progressbar');track.setAttribute('aria-label',tr(c,'progress'));track.setAttribute('aria-valuemin','0');track.setAttribute('aria-valuemax','100');track.append(bar);
       const row=el('div','between');row.append(achieved,pct);details.append(row,track,left);content.append(details);goal.append(content);Object.assign(fields,{achieved,pct,bar,track,left});
-    }page.append(balance,goal);
+    }page.append(goal);
     if(!capture){
       // PR (affiliate products) and おすすめアプリ (our own apps) are
       // separate sections: PR first, recommended apps below it.
@@ -600,7 +599,7 @@
   }
   function render(host,page,c){
     style();observer?.disconnect();observer=null;active=c;liveCanvas=null;lastPaint='';
-    if(page!==mountedPage||!rewardLive?.balance?.isConnected){displayedAds.clear()}
+    if(page!==mountedPage){displayedAds.clear()}
     rewardLive=null;mountedPage=page;
     if(page==='home'){selectedOffer='';mountedHome(host,c);}else if(page==='rewards'||page==='reward'){mountedPage='rewards';mountedRewards(host,c)}
   }

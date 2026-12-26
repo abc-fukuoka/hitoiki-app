@@ -163,7 +163,7 @@ body[data-font=normal] .num,[data-font=normal] .num {font-family:inherit;font-va
 .appsPromoList::-webkit-scrollbar {display:none}
 .appsPromoRow {flex:0 0 min(78%,300px);scroll-snap-align:start;display:flex;flex-direction:column;align-items:stretch;gap:3px;min-width:0;padding:5px;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:14px;background:#fffcf4;overflow:hidden}
 .appsPromoRow:only-child {flex-basis:100%}
-.appsPromoRow img {width:100%;height:clamp(52px,15dvh,150px);flex:none;object-fit:contain;border-radius:8px}
+.appsPromoRow img {width:100%;height:clamp(40px,9dvh,90px);flex:none;object-fit:contain;border-radius:8px}
 .appsPromoRow span {min-width:0}
 .appsPromoRow strong,.appsPromoRow small {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .appsPromoRow small {color:var(--muted);font-size:.8rem}
@@ -234,7 +234,8 @@ dialog::backdrop {background:#1a2b2559}
 
 /* Keep normal one-screen layouts. Only overflow within main may scroll
    when the device is short or the server adds more recommendations. */
-#main[data-page=settings],#main[data-page=rewards] {overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none}
+#main[data-page=settings] {overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:none}
+#main[data-page=rewards] {overflow:hidden}
 .rewards>.balance,.rewards>.goalCard,.rewards>.appsPromoSection,.settings>.menuGroup {flex-shrink:0}
 .rewards>.offerGrid {min-height:min-content;grid-template-rows:minmax(min-content,1fr) auto}
 .rewards .offerSlot .offer {max-height:none}

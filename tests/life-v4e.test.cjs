@@ -45,6 +45,5 @@ test('rewards: remaining amount includes the deficit when savings are negative',
  const remaining=texts.find(x=>x.startsWith('remaining'));
  assert.ok(remaining,'remaining amount is displayed');
  assert.equal(remaining,'remaining  '+money(6875),'remaining = goal 6000 + deficit 875');
- const balance=texts.find(x=>x===money(0));
- assert.ok(balance,'displayed savings stay clamped at zero');
+ assert.ok(!texts.includes('saved'),'saved amount section removed');
 });
