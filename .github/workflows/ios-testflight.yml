@@ -6,7 +6,7 @@ jobs:
     # Proven route (run 15 success). Queue timeouts 2026-12-26 on
     # xcode-27 / macos-15-intel / macos-15 were runner capacity.
     # Revisit Xcode 27 / iOS 27 SDK before Apr 2027 (Apple ITMS-90725).
-    runs-on: macos-15-intel
+    runs-on: [self-hosted, macOS, ARM64, macbook-neo]
     timeout-minutes: 60
     env:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
