@@ -45,7 +45,7 @@ class ShareViewController: UIViewController {
             }
         }
         group.notify(queue: .main) {
-            if urlString.isEmpty, let m = text.range(of: "https?://[^\\\\s]+", options: .regularExpression) {
+            if urlString.isEmpty, let m = text.range(of: "https?://[^ ]+", options: .regularExpression) {
                 urlString = String(text[m])
             }
             let defaults = UserDefaults(suiteName: "''' + group_id + '''")
@@ -113,7 +113,7 @@ if "pendingShare" not in src:
     helper = '''
     func deliverClipboard() {
         guard UIPasteboard.general.hasURLs || UIPasteboard.general.hasStrings else { return }
-        guard let raw = UIPasteboard.general.string, let m = raw.range(of: "https?://[^\\s]+", options: .regularExpression) else { return }
+        guard let raw = UIPasteboard.general.string, let m = raw.range(of: "https?://[^ ]+", options: .regularExpression) else { return }
         let url = String(raw[m])
         let defaults = UserDefaults.standard
         if defaults.string(forKey: "lastClipboardURL") == url { return }
