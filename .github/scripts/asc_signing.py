@@ -40,6 +40,17 @@ def call(method, path, payload=None):
         raise
 
 def setup():
+    # pre-clean stale ephemeral CI certs/profiles (cert limit)
+    try:
+        for prof in call("GET", "/profiles?limit=200")["data"]:
+            if " CI " in prof["attributes"].get("name",""):
+                try: call("DELETE", f"/profiles/{prof['id']}")
+                except Exception: pass
+        for cert in call("GET", "/certificates?filter[certificateType]=IOS_DISTRIBUTION&limit=200")["data"]:
+            try: call("DELETE", f"/certificates/{cert['id']}"); print("Deleted stale distribution certificate")
+            except Exception as e: print(f"Stale cert delete failed: {e}")
+    except Exception as e:
+        print(f"Pre-clean failed: {e}")
     subprocess.check_call(["openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", "/tmp/dist.key", "-out", "/tmp/dist.csr", "-subj", "/CN=Hitoiki CI/O=ABC/C=JP"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     csr = open("/tmp/dist.csr").read()
     cert = call("POST", "/certificates", {"data": {"type": "certificates", "attributes": {"certificateType": "IOS_DISTRIBUTION", "csrContent": csr}}})["data"]
