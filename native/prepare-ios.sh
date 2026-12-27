@@ -58,6 +58,12 @@ update('ios/App/App/Info.plist', source => {
   return source.replace(/<\/dict>\s*<\/plist>/, additions.join('\n\t') + '\n</dict>\n</plist>');
 });
 JS
+# Fail the iOS build rather than ship a build whose share-image save plugin
+# is not actually registered or lacks the photo-library usage description.
+grep -q 'customClass="HitoikiBridgeController"' ios/App/App/Base.lproj/Main.storyboard
+grep -q 'HitoikiMedia.swift in Sources' "$project"
+grep -q 'NSPhotoLibraryAddUsageDescription' ios/App/App/Info.plist
+grep -q 'registerPluginInstance(HitoikiMedia())' ios/App/App/HitoikiMedia.swift
 if command -v sips >/dev/null; then
   sips -z 1024 1024 ../public/icon-512.png --out "$icon" >/dev/null
 else

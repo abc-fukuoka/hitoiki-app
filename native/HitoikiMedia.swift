@@ -22,12 +22,37 @@ final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
         return url.scheme == "capacitor" || url.host == "localhost"
     }
 
+    /// Decode the canvas image and normalize it to the exact story size.
+    /// The previous 5 MB cap rejected valid 1080x1920 PNGs (especially with
+    /// a photographic/custom background), so saving silently failed on iOS.
     private func image(from value: String) -> UIImage? {
-        let prefix = "data:image/png;base64,"
-        guard value.hasPrefix(prefix), value.utf8.count <= 7_000_000,
-              let data = Data(base64Encoded: String(value.dropFirst(prefix.count))),
-              data.count <= 5_242_880 else { return nil }
-        return UIImage(data: data)
+        let prefixes = ["data:image/png;base64,", "data:image/jpeg;base64,"]
+        guard let prefix = prefixes.first(where: { value.hasPrefix($0) }),
+              value.utf8.count <= 34_000_000,
+              let data = Data(
+                base64Encoded: String(value.dropFirst(prefix.count)),
+                options: [.ignoreUnknownCharacters]
+              ),
+              data.count <= 25_000_000,
+              let source = UIImage(data: data),
+              source.size.width > 0,
+              source.size.height > 0 else { return nil }
+
+        let storySize = CGSize(width: 1080, height: 1920)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: storySize, format: format).image { context in
+            UIColor(red: 252 / 255, green: 249 / 255, blue: 240 / 255, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: storySize))
+            let scale = min(storySize.width / source.size.width,
+                            storySize.height / source.size.height)
+            let drawnSize = CGSize(width: source.size.width * scale,
+                                   height: source.size.height * scale)
+            let origin = CGPoint(x: (storySize.width - drawnSize.width) / 2,
+                                 y: (storySize.height - drawnSize.height) / 2)
+            source.draw(in: CGRect(origin: origin, size: drawnSize))
+        }
     }
 
     @objc func share(_ call: CAPPluginCall) {
@@ -76,21 +101,56 @@ final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
             call.reject("Photo library unavailable")
             return
         }
-        guard let value = call.getString("image"), let photo = image(from: value) else {
+        guard let value = call.getString("image"),
+              let photo = image(from: value),
+              let pngData = photo.pngData() else {
             call.reject("Invalid image")
             return
         }
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else {
-                call.reject("Photo library permission denied")
-                return
-            }
+
+        let save = {
             PHPhotoLibrary.shared().performChanges({
-                PHAssetChangeRequest.creationRequestForAsset(from: photo)
+                let request = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                options.originalFilename = "hitoiki.png"
+                request.addResource(with: .photo, data: pngData, options: options)
             }, completionHandler: { success, error in
-                if success { call.resolve() }
-                else { call.reject(error?.localizedDescription ?? "Image could not be saved") }
+                if success {
+                    // The web side shows 「✓ 画像を保存しました」 only after
+                    // this resolve, so completion is never claimed early.
+                    call.resolve([
+                        "saved": true,
+                        "width": 1080,
+                        "height": 1920
+                    ])
+                } else if let error = error as NSError?,
+                          error.domain == PHPhotosErrorDomain,
+                          error.code == PHPhotosError.accessUserDenied.rawValue
+                            || error.code == PHPhotosError.accessRestricted.rawValue {
+                    // Existing web code maps this exact message to the
+                    // photo-permission guidance.
+                    call.reject("photoPermission")
+                } else {
+                    call.reject(error?.localizedDescription ?? "Image could not be saved")
+                }
             })
+        }
+
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        if status == .authorized || status == .limited {
+            save()
+            return
+        }
+        guard status == .notDetermined else {
+            call.reject("photoPermission")
+            return
+        }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+            if newStatus == .authorized || newStatus == .limited {
+                save()
+            } else {
+                call.reject("photoPermission")
+            }
         }
     }
 }
