@@ -84,6 +84,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          if ! command -v gh >/dev/null; then
+            curl -fsSL -o /tmp/gh.zip https://github.com/cli/cli/releases/download/v2.83.2/gh_2.83.2_macOS_arm64.zip
+            unzip -q -o /tmp/gh.zip -d /tmp/ghcli
+            export PATH="$(find /tmp/ghcli -name gh -type f | head -1 | xargs dirname):$PATH"
+          fi
           TAG="ci-android-${{ github.run_number }}"
           gh release create "$TAG" --repo abc-fukuoka/hitoiki-app --prerelease --title "$TAG" --notes "PhotoClean Android CI build hand-off" || true
           gh release upload "$TAG" --repo abc-fukuoka/hitoiki-app --clobber \
