@@ -15,8 +15,6 @@ jobs:
         env:
           MSG: ${{ inputs.message }}
         run: |
-          find /Applications/ChatGPT.app -name 'codex*' -type f 2>/dev/null | head -5
-          ls ~/.local/bin ~/bin /opt/homebrew/bin 2>/dev/null | grep -i codex
-          CODEX=$(find /Applications/ChatGPT.app -name 'codex' -type f 2>/dev/null | head -1)
-          echo "CODEX=$CODEX"
-          if [ -n "$CODEX" ]; then "$CODEX" --version; "$CODEX" exec resume --help 2>&1 | head -20; fi
+          CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
+          "$CODEX" --version || true
+          "$CODEX" exec resume --help 2>&1 | head -25 || true
