@@ -17,7 +17,11 @@ jobs:
         run: |
           CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
           if [ -n "$MSG" ]; then
-            "$CODEX" exec resume 01a2b479-d3c1-7ae1-8f11-d96a93d70d33 "$MSG"
+            for i in $(seq 1 25); do
+              if "$CODEX" exec resume 01a2b479-d3c1-7ae1-8f11-d96a93d70d33 "$MSG"; then exit 0; fi
+              echo "thread busy, retry $i"; sleep 60
+            done
+            exit 1
           else
             echo probe-only
           fi
