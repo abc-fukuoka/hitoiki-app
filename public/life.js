@@ -305,13 +305,33 @@
     const msg=el('textarea');msg.rows=3;msg.setAttribute('aria-label',tr(c,'shareText'));msg.value=phrase(frozenCtx,kind,index,trophy);
     const links=el('div','actions');
     const nativeMedia=globalThis.hitoikiNative||globalThis.Capacitor?.Plugins?.HitoikiMedia;
+    const isIOS=globalThis.Capacitor?.getPlatform?.()==='ios';
+    let imageSaved=false;
     const dl=button(tr(c,nativeMedia?'save':'download'),async()=>{
       if(!nativeMedia){const a=el('a');a.href=preview.src;a.download='hitoiki.png';a.click();return}
-      if(dl.disabled)return;
+      if(dl.disabled||imageSaved)return;
       dl.disabled=true;
-      try{await nativeMedia.saveImage({image:preview.src});dl.textContent='✓ '+tr(c,'imageSaved');c.notify?.(tr(c,'imageSaved'));setTimeout(()=>{dl.textContent=tr(c,'save')},3000)}
-      catch(e){c.notify?.(tr(c,e.message==='photoPermission'?'imagePermission':'imageFailed'))}
-      finally{dl.disabled=false}
+      if(isIOS)dl.textContent=tr(c,'save')+'…';
+      try{
+        // iOS only: a 1080x1920 PNG data URL can be several MB across
+        // the Capacitor bridge. JPEG keeps the same story size with a
+        // much smaller payload. Android keeps the existing PNG path.
+        const image=isIOS?frozen.toDataURL('image/jpeg',0.92):preview.src;
+        await nativeMedia.saveImage({image});
+        imageSaved=isIOS;
+        dl.textContent='✓ '+tr(c,'imageSaved');
+        c.notify?.(tr(c,'imageSaved'));
+        if(!isIOS)setTimeout(()=>{dl.textContent=tr(c,'save')},3000);
+      }catch(e){
+        const permission=e?.message==='photoPermission';
+        // The toast can sit behind this sheet, so on iOS the button
+        // itself carries the result. While Photos permission is off,
+        // every save press shows this guidance again (and the native
+        // side opens Settings); once permitted it never appears.
+        if(isIOS)dl.textContent='⚠ '+tr(c,permission?'imagePermission':'imageFailed');
+        c.notify?.(tr(c,permission?'imagePermission':'imageFailed'));
+      }
+      finally{dl.disabled=imageSaved}
     });
     const copy=button(tr(c,'copy'),async()=>{try{await navigator.clipboard.writeText(msg.value);copy.textContent='✓ '+tr(c,'copy')}catch{msg.focus();msg.select();document.execCommand('copy')}});
     const post=button(tr(c,'share'),async()=>{
@@ -320,7 +340,7 @@
       if(nativeMedia){
         post.disabled=true;
         try{
-          const result=await nativeMedia.share({text:msg.value,...(addingImage?{image:preview.src}:{})});
+          const result=await nativeMedia.share({text:msg.value,...(addingImage?{image:isIOS?frozen.toDataURL('image/jpeg',0.92):preview.src}:{})});
           if(result?.completed){c.close();c.shared?.('native')}
         }catch(e){if(e.name!=='AbortError')c.notify?.(tr(c,'shareUnavailable'))}
         finally{post.disabled=false}

@@ -60,6 +60,17 @@ jobs:
           xcodebuild -quiet $PROJ -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$PWD/build/sim" CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 build
           APP=$(find build/sim/Build/Products -maxdepth 2 -name 'App.app' | head -1); echo "app $APP"
           xcrun simctl install "$UDID" "$APP"
+          # Stage 1: no Photos permission yet. The save call must reach
+          # requestAuthorization (the system popup on a real device).
+          xcrun simctl privacy "$UDID" reset photos-add jp.abc.hitoiki || xcrun simctl privacy "$UDID" reset photos jp.abc.hitoiki || true
+          xcrun simctl launch "$UDID" jp.abc.hitoiki
+          REQUESTED=0
+          for i in $(seq 1 30); do sleep 2; if xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "HITOIKI_PHOTO_PERMISSION_REQUESTED"' 2>/dev/null | grep -q HITOIKI_PHOTO_PERMISSION_REQUESTED; then REQUESTED=1; break; fi; done
+          xcrun simctl terminate "$UDID" jp.abc.hitoiki || true
+          if [ "$REQUESTED" != 1 ]; then xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "HITOIKI_"' || true; echo SMOKE_PERMISSION_NOT_REQUESTED; exit 1; fi
+          echo SMOKE_PERMISSION_REQUESTED
+          # Stage 2: permission granted. Saving must succeed with no
+          # further permission request.
           xcrun simctl privacy "$UDID" grant photos-add jp.abc.hitoiki || xcrun simctl privacy "$UDID" grant photos jp.abc.hitoiki
           xcrun simctl launch "$UDID" jp.abc.hitoiki
           for i in $(seq 1 30); do sleep 2; if xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "HITOIKI_SAVE_TEST"' 2>/dev/null | grep -q HITOIKI_SAVE_TEST_OK; then echo SMOKE_OK; exit 0; fi; done

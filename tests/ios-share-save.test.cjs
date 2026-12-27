@@ -28,11 +28,29 @@ assert.match(life, /pad\.width=1080;pad\.height=1920/);
 assert.match(swift, /authorizationStatus\(for: \.addOnly\)/);
 assert.match(swift, /requestAuthorization\(for: \.addOnly\)/);
 assert.match(swift, /PHAssetCreationRequest\.forAsset\(\)/);
-assert.match(swift, /addResource\(with: \.photo, data: pngData/);
+assert.match(swift, /addResource\(with: \.photo, data: jpegData/);
 assert.match(swift, /"saved": true/);
 assert.match(swift, /call\.reject\("photoPermission"\)/);
-assert.match(life, /await nativeMedia\.saveImage\(\{image:preview\.src\}\);dl\.textContent='✓ '\+tr\(c,'imageSaved'\)/);
-assert.match(life, /e\.message==='photoPermission'\?'imagePermission':'imageFailed'/);
+// First press (not determined) requests authorization -> system popup;
+// already denied opens Settings guidance; authorized saves directly.
+assert.match(swift, /status == \.notDetermined/);
+assert.match(swift, /HITOIKI_PHOTO_PERMISSION_REQUESTED/);
+assert.match(swift, /UIApplication\.openSettingsURLString/);
+assert.match(swift, /DispatchQueue\.main\.async \{[\s\S]*authorizationStatus\(for: \.addOnly\)/);
+// iOS sends a JPEG across the bridge (same 1080x1920, far smaller than
+// PNG); Android keeps its existing PNG path untouched.
+assert.match(life, /isIOS\?frozen\.toDataURL\('image\/jpeg',0\.92\):preview\.src/);
+assert.match(life, /getPlatform\?\.\(\)==='ios'/);
+// Saved state stays on the button with a check mark (no 3s revert on
+// iOS) and the button cannot be pressed again for a duplicate save.
+assert.match(life, /imageSaved=isIOS/);
+assert.match(life, /dl\.textContent='✓ '\+tr\(c,'imageSaved'\)/);
+assert.match(life, /if\(!isIOS\)setTimeout/);
+assert.match(life, /finally\{dl\.disabled=imageSaved\}/);
+// While permission is off, every press shows the guidance on the
+// button itself (the toast can hide behind the sheet).
+assert.match(life, /dl\.textContent='⚠ '\+tr\(c,permission\?'imagePermission':'imageFailed'\)/);
+assert.match(life, /permission\?'imagePermission':'imageFailed'/);
 
 // iOS build preparation must prove registration + permission description.
 assert.match(prepare, /customClass="HitoikiBridgeController"/);

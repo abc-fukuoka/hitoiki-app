@@ -25,15 +25,28 @@ public final class HitoikiBridgeController: CAPBridgeViewController {
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = true
+            // Noisy photographic-like content, not a flat colour: the
+            // real share image is a detailed 1080x1920 picture, and a
+            // tiny flat PNG would not exercise the bridge payload.
             let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-                UIColor.systemGreen.setFill()
-                ctx.fill(CGRect(origin: .zero, size: size))
+                var seed: UInt64 = 0x9E3779B97F4A7C15
+                func next() -> CGFloat {
+                    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat((seed >> 33) & 0xff) / 255
+                }
+                for y in stride(from: 0, to: Int(size.height), by: 8) {
+                    for x in stride(from: 0, to: Int(size.width), by: 8) {
+                        UIColor(red: next(), green: next(), blue: next(), alpha: 1).setFill()
+                        ctx.fill(CGRect(x: x, y: y, width: 8, height: 8))
+                    }
+                }
             }
-            guard let png = image.pngData() else {
-                NSLog("HITOIKI_SAVE_TEST_FAIL png")
+            guard let jpeg = image.jpegData(compressionQuality: 0.92) else {
+                NSLog("HITOIKI_SAVE_TEST_FAIL jpeg")
                 return
             }
-            let dataUrl = "data:image/png;base64," + png.base64EncodedString()
+            NSLog("HITOIKI_SAVE_TEST_BYTES %d", jpeg.count)
+            let dataUrl = "data:image/jpeg;base64," + jpeg.base64EncodedString()
             webView.callAsyncJavaScript(
                 "return await window.Capacitor.Plugins.HitoikiMedia.saveImage({image: img})",
                 arguments: ["img": dataUrl],
@@ -147,7 +160,7 @@ public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
         }
         guard let value = call.getString("image"),
               let photo = image(from: value),
-              let pngData = photo.pngData() else {
+              let jpegData = photo.jpegData(compressionQuality: 0.92) else {
             call.reject("Invalid image")
             return
         }
@@ -156,8 +169,8 @@ public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
             PHPhotoLibrary.shared().performChanges({
                 let request = PHAssetCreationRequest.forAsset()
                 let options = PHAssetResourceCreationOptions()
-                options.originalFilename = "hitoiki.png"
-                request.addResource(with: .photo, data: pngData, options: options)
+                options.originalFilename = "hitoiki.jpg"
+                request.addResource(with: .photo, data: jpegData, options: options)
             }, completionHandler: { success, error in
                 if success {
                     // The web side shows 「✓ 画像を保存しました」 only after
@@ -180,20 +193,34 @@ public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
             })
         }
 
-        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-        if status == .authorized || status == .limited {
-            save()
-            return
-        }
-        guard status == .notDetermined else {
-            call.reject("photoPermission")
-            return
-        }
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
-            if newStatus == .authorized || newStatus == .limited {
+        // Permission behaviour on every save press:
+        // - already authorized: save straight away, no popup/guidance
+        // - not determined (first press): iOS shows the Photos
+        //   permission popup; allow -> save, deny -> guidance
+        // - denied/restricted: iOS will not show the popup again, so
+        //   open this app's Settings page as the guidance instead
+        DispatchQueue.main.async {
+            let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+            NSLog("HITOIKI_PHOTO_STATUS %ld", status.rawValue)
+            if status == .authorized || status == .limited {
                 save()
-            } else {
+                return
+            }
+            guard status == .notDetermined else {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
                 call.reject("photoPermission")
+                return
+            }
+            NSLog("HITOIKI_PHOTO_PERMISSION_REQUESTED")
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                NSLog("HITOIKI_PHOTO_STATUS_AFTER %ld", newStatus.rawValue)
+                if newStatus == .authorized || newStatus == .limited {
+                    save()
+                } else {
+                    call.reject("photoPermission")
+                }
             }
         }
     }
