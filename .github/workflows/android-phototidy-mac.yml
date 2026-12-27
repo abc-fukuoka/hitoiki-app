@@ -1,0 +1,94 @@
+name: Android PhotoClean (Mac runner)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  build:
+    runs-on: [self-hosted, macbook-neo]
+    timeout-minutes: 90
+    env:
+      APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ".github\n"
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-ci-keys-enc
+          path: keys
+          github-token: ${{ github.token }}
+          run-id: 52001721617
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: false
+      - name: Clone phototidy-app
+        run: |
+          set -eu
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "keys/phototidy.enc" -out /tmp/deploy_key -pass env:APP_STORE_CONNECT_KEY
+          chmod 600 /tmp/deploy_key
+          GIT_SSH_COMMAND='ssh -i /tmp/deploy_key -o StrictHostKeyChecking=accept-new' git clone --depth 1 git@github.com:abc-fukuoka/phototidy-app.git src
+          rm -f /tmp/deploy_key
+          grep '^version:' src/pubspec.yaml
+      - name: Setup Android SDK
+        run: |
+          set -eu
+          SDK="$HOME/android-sdk"
+          if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            mkdir -p "$SDK/cmdline-tools"
+            curl -fsSL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-mac-11076708_latest.zip
+            unzip -q /tmp/cmdtools.zip -d "$SDK/cmdline-tools"
+            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          fi
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-37" "build-tools;37.0.0" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          flutter config --android-sdk "$SDK"
+      - name: Signing config
+        env:
+          KS_B64: ${{ secrets.PHOTOCLEAN_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.PHOTOCLEAN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PHOTOCLEAN_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.PHOTOCLEAN_KEY_PASSWORD }}
+        run: |
+          set -eu
+          echo "$KS_B64" | base64 --decode > /tmp/phototidy-upload.jks
+          cat > src/android/key.properties <<EOF
+          storePassword=$KS_PASS
+          keyPassword=$KEY_PASS
+          keyAlias=$KEY_ALIAS
+          storeFile=/tmp/phototidy-upload.jks
+          EOF
+          sed -i '' 's/-Xmx1024m/-Xmx2048m/' src/android/gradle.properties
+          sed -i '' 's/MaxMetaspaceSize=384m/MaxMetaspaceSize=1024m/' src/android/gradle.properties
+      - name: Build AAB and arm64 APK
+        run: |
+          set -eu
+          cd src
+          flutter pub get
+          flutter build appbundle --release
+          flutter build apk --release --split-per-abi --target-platform android-arm64
+          ls -la build/app/outputs/bundle/release/ build/app/outputs/flutter-apk/
+      - name: Upload build to prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          TAG="ci-android-${{ github.run_number }}"
+          gh release create "$TAG" --repo abc-fukuoka/hitoiki-app --prerelease --title "$TAG" --notes "PhotoClean Android CI build hand-off" || true
+          gh release upload "$TAG" --repo abc-fukuoka/hitoiki-app --clobber \
+            src/build/app/outputs/bundle/release/*.aab \
+            src/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          echo UPLOAD_DONE
+      - name: Cleanup signing
+        if: always()
+        run: rm -f /tmp/phototidy-upload.jks src/android/key.properties
