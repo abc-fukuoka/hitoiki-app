@@ -74,15 +74,22 @@ public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "saveImage", returnType: CAPPluginReturnPromise)
     ]
 
-    private var isAppPage: Bool {
-        guard let url = bridge?.webView?.url else { return false }
-        return url.scheme == "capacitor" || url.host == "localhost"
+    /// WKWebView state may only be touched on the main thread, and
+    /// Capacitor does not guarantee plugin methods run there.
+    private func checkAppPage(_ completion: @escaping (Bool) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let url = self?.bridge?.webView?.url else {
+                completion(false)
+                return
+            }
+            completion(url.scheme == "capacitor" || url.host == "localhost")
+        }
     }
 
     /// Decode the canvas image and normalize it to the exact story size.
     /// The previous 5 MB cap rejected valid 1080x1920 PNGs (especially with
     /// a photographic/custom background), so saving silently failed on iOS.
-    private func image(from value: String) -> UIImage? {
+    private func decoded(from value: String) -> (data: Data, isJPEG: Bool, source: UIImage)? {
         let prefixes = ["data:image/png;base64,", "data:image/jpeg;base64,"]
         guard let prefix = prefixes.first(where: { value.hasPrefix($0) }),
               value.utf8.count <= 34_000_000,
@@ -94,6 +101,12 @@ public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
               let source = UIImage(data: data),
               source.size.width > 0,
               source.size.height > 0 else { return nil }
+        return (data, prefix.contains("jpeg"), source)
+    }
+
+    private func image(from value: String) -> UIImage? {
+        guard let decoded = decoded(from: value) else { return nil }
+        let source = decoded.source
 
         let storySize = CGSize(width: 1080, height: 1920)
         let format = UIGraphicsImageRendererFormat()
@@ -112,114 +125,150 @@ public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Bytes to store in Photos. The web side already sends an exact
+    /// 1080x1920 JPEG on iOS, so store those bytes as-is instead of
+    /// decoding, redrawing and JPEG-encoding a second time. Only an
+    /// image that is not already story-size is redrawn and encoded.
+    private func saveData(from value: String) -> (data: Data, filename: String)? {
+        guard let decoded = decoded(from: value) else { return nil }
+        if let cgImage = decoded.source.cgImage,
+           cgImage.width == 1080, cgImage.height == 1920 {
+            return (decoded.data, decoded.isJPEG ? "hitoiki.jpg" : "hitoiki.png")
+        }
+        guard let photo = image(from: value),
+              let jpegData = photo.jpegData(compressionQuality: 0.92) else { return nil }
+        return (jpegData, "hitoiki.jpg")
+    }
+
     @objc func share(_ call: CAPPluginCall) {
-        guard isAppPage else {
-            call.reject("Share sheet unavailable")
-            return
-        }
-        var items: [Any] = []
-        if let text = call.getString("text"), !text.isEmpty {
-            items.append(text)
-        }
-        if let value = call.getString("image"), !value.isEmpty {
-            guard let photo = image(from: value) else {
-                call.reject("Invalid image")
-                return
-            }
-            items.append(photo)
-        }
-        guard !items.isEmpty else {
-            call.reject("Nothing to share")
-            return
-        }
-        let activityItems = items
-        DispatchQueue.main.async { [weak self] in
-            guard let controller = self?.bridge?.viewController,
-                  controller.presentedViewController == nil else {
+        let text = call.getString("text")
+        let imageValue = call.getString("image")
+        checkAppPage { [weak self] isAppPage in
+            guard isAppPage else {
                 call.reject("Share sheet unavailable")
                 return
             }
-            let sheet = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
-            sheet.popoverPresentationController?.sourceView = controller.view
-            sheet.popoverPresentationController?.sourceRect = controller.view.bounds
-            sheet.completionWithItemsHandler = { _, completed, _, error in
-                if let error {
-                    call.reject(error.localizedDescription)
-                } else {
-                    call.resolve(["completed": completed])
+            DispatchQueue.global(qos: .userInitiated).async {
+                var items: [Any] = []
+                if let text, !text.isEmpty {
+                    items.append(text)
+                }
+                if let imageValue, !imageValue.isEmpty {
+                    guard let photo = self?.image(from: imageValue) else {
+                        call.reject("Invalid image")
+                        return
+                    }
+                    items.append(photo)
+                }
+                guard !items.isEmpty else {
+                    call.reject("Nothing to share")
+                    return
+                }
+                let activityItems = items
+                DispatchQueue.main.async { [weak self] in
+                    guard let controller = self?.bridge?.viewController,
+                          controller.presentedViewController == nil else {
+                        call.reject("Share sheet unavailable")
+                        return
+                    }
+                    let sheet = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+                    sheet.popoverPresentationController?.sourceView = controller.view
+                    sheet.popoverPresentationController?.sourceRect = controller.view.bounds
+                    sheet.completionWithItemsHandler = { _, completed, _, error in
+                        if let error {
+                            call.reject(error.localizedDescription)
+                        } else {
+                            call.resolve(["completed": completed])
+                        }
+                    }
+                    controller.present(sheet, animated: true)
                 }
             }
-            controller.present(sheet, animated: true)
         }
     }
 
     @objc func saveImage(_ call: CAPPluginCall) {
-        guard isAppPage else {
-            call.reject("Photo library unavailable")
-            return
-        }
-        guard let value = call.getString("image"),
-              let photo = image(from: value),
-              let jpegData = photo.jpegData(compressionQuality: 0.92) else {
-            call.reject("Invalid image")
-            return
-        }
-
-        let save = {
-            PHPhotoLibrary.shared().performChanges({
-                let request = PHAssetCreationRequest.forAsset()
-                let options = PHAssetResourceCreationOptions()
-                options.originalFilename = "hitoiki.jpg"
-                request.addResource(with: .photo, data: jpegData, options: options)
-            }, completionHandler: { success, error in
-                if success {
-                    // The web side shows 「✓ 画像を保存しました」 only after
-                    // this resolve, so completion is never claimed early.
-                    call.resolve([
-                        "saved": true,
-                        "width": 1080,
-                        "height": 1920
-                    ])
-                } else if let error = error as NSError?,
-                          error.domain == PHPhotosErrorDomain,
-                          error.code == PHPhotosError.accessUserDenied.rawValue
-                            || error.code == PHPhotosError.accessRestricted.rawValue {
-                    // Existing web code maps this exact message to the
-                    // photo-permission guidance.
-                    call.reject("photoPermission")
-                } else {
-                    call.reject(error?.localizedDescription ?? "Image could not be saved")
-                }
-            })
-        }
-
-        // Permission behaviour on every save press:
-        // - already authorized: save straight away, no popup/guidance
-        // - not determined (first press): iOS shows the Photos
-        //   permission popup; allow -> save, deny -> guidance
-        // - denied/restricted: iOS will not show the popup again, so
-        //   open this app's Settings page as the guidance instead
-        DispatchQueue.main.async {
-            let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
-            NSLog("HITOIKI_PHOTO_STATUS %ld", status.rawValue)
-            if status == .authorized || status == .limited {
-                save()
+        let imageValue = call.getString("image")
+        checkAppPage { [weak self] isAppPage in
+            guard isAppPage else {
+                call.reject("Photo library unavailable")
                 return
             }
-            guard status == .notDetermined else {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
+            DispatchQueue.global(qos: .userInitiated).async {
+                guard let imageValue,
+                      let prepared = self?.saveData(from: imageValue) else {
+                    call.reject("Invalid image")
+                    return
                 }
-                call.reject("photoPermission")
-                return
-            }
-            NSLog("HITOIKI_PHOTO_PERMISSION_REQUESTED")
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
-                NSLog("HITOIKI_PHOTO_STATUS_AFTER %ld", newStatus.rawValue)
-                if newStatus == .authorized || newStatus == .limited {
-                    save()
-                } else {
-                    call.reject("photoPermission")
+                let save = {
+                    PHPhotoLibrary.shared().performChanges({
+                        let request = PHAssetCreationRequest.forAsset()
+                        let options = PHAssetResourceCreationOptions()
+                        options.originalFilename = prepared.filename
+                        request.addResource(with: .photo, data: prepared.data, options: options)
+                    }, completionHandler: { success, error in
+                        if success {
+                            // The web side shows the saved check only after
+                            // this resolve, so completion is never claimed early.
+                            call.resolve([
+                                "saved": true,
+                                "width": 1080,
+                                "height": 1920
+                            ])
+                        } else if let error = error as NSError?,
+                                  error.domain == PHPhotosErrorDomain,
+                                  error.code == PHPhotosError.accessUserDenied.rawValue {
+                            call.reject("photoPermissionDenied")
+                        } else if let error = error as NSError?,
+                                  error.domain == PHPhotosErrorDomain,
+                                  error.code == PHPhotosError.accessRestricted.rawValue {
+                            call.reject("photoPermissionRestricted")
+                        } else {
+                            call.reject(error?.localizedDescription ?? "Image could not be saved")
+                        }
+                    })
+                }
+
+                // Permission behaviour on every save press:
+                // - already authorized: save straight away, no popup/guidance
+                // - not determined (first press): iOS shows the Photos
+                //   permission popup; allow -> save, deny -> guidance
+                // - denied: iOS will not show the popup again, so open this
+                //   app's Settings page and report whether that succeeded
+                // - restricted (parental controls / device management):
+                //   Settings cannot change it, so say so separately
+                DispatchQueue.main.async {
+                    let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+                    NSLog("HITOIKI_PHOTO_STATUS %ld", status.rawValue)
+                    switch status {
+                    case .authorized, .limited:
+                        save()
+                    case .notDetermined:
+                        NSLog("HITOIKI_PHOTO_PERMISSION_REQUESTED")
+                        PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                            NSLog("HITOIKI_PHOTO_STATUS_AFTER %ld", newStatus.rawValue)
+                            switch newStatus {
+                            case .authorized, .limited:
+                                save()
+                            case .restricted:
+                                call.reject("photoPermissionRestricted")
+                            default:
+                                call.reject("photoPermissionDenied")
+                            }
+                        }
+                    case .restricted:
+                        call.reject("photoPermissionRestricted")
+                    default:
+                        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                            call.reject("photoPermissionDeniedSettingsFailed")
+                            return
+                        }
+                        UIApplication.shared.open(url, options: [:]) { opened in
+                            call.reject(opened
+                                ? "photoPermissionDeniedSettingsOpened"
+                                : "photoPermissionDeniedSettingsFailed")
+                        }
+                    }
                 }
             }
         }

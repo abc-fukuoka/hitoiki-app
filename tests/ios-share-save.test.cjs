@@ -28,12 +28,27 @@ assert.match(life, /pad\.width=1080;pad\.height=1920/);
 assert.match(swift, /authorizationStatus\(for: \.addOnly\)/);
 assert.match(swift, /requestAuthorization\(for: \.addOnly\)/);
 assert.match(swift, /PHAssetCreationRequest\.forAsset\(\)/);
-assert.match(swift, /addResource\(with: \.photo, data: jpegData/);
+assert.match(swift, /addResource\(with: \.photo, data: prepared\.data/);
 assert.match(swift, /"saved": true/);
-assert.match(swift, /call\.reject\("photoPermission"\)/);
+assert.match(swift, /call\.reject\("photoPermissionDenied"\)/);
+assert.match(swift, /call\.reject\("photoPermissionRestricted"\)/);
+assert.match(swift, /photoPermissionDeniedSettingsOpened/);
+assert.match(swift, /photoPermissionDeniedSettingsFailed/);
+assert.match(swift, /UIApplication\.shared\.open\(url, options: \[:\]\) \{ opened in/);
+// WKWebView URL is read on the main thread only.
+assert.match(swift, /private func checkAppPage[\s\S]*DispatchQueue\.main\.async[\s\S]*bridge\?\.webView\?\.url/);
+assert.doesNotMatch(swift, /private var isAppPage/);
+// Exact story-size bytes are stored as-is: no second JPEG encode.
+assert.match(swift, /cgImage\.width == 1080, cgImage\.height == 1920[\s\S]*return \(decoded\.data/);
+// Missing/unimplemented iPhone plugin is an explicit error, not a
+// silent browser-download fallback.
+assert.match(life, /isIOS&&typeof nativeMedia\?\.saveImage!=='function'[\s\S]*imagePluginUnavailable/);
+assert.match(life, /not implemented\|plugin\.\*unavailable\|HitoikiMedia/);
+assert.match(life, /photoPermissionRestricted'\?'imagePermissionRestricted'/);
+assert.match(life, /photoPermissionDeniedSettingsFailed'\?'imagePermissionSettingsFailed'/);
 // First press (not determined) requests authorization -> system popup;
 // already denied opens Settings guidance; authorized saves directly.
-assert.match(swift, /status == \.notDetermined/);
+assert.match(swift, /case \.notDetermined:/);
 assert.match(swift, /HITOIKI_PHOTO_PERMISSION_REQUESTED/);
 assert.match(swift, /UIApplication\.openSettingsURLString/);
 assert.match(swift, /DispatchQueue\.main\.async \{[\s\S]*authorizationStatus\(for: \.addOnly\)/);
@@ -49,8 +64,8 @@ assert.match(life, /if\(!isIOS\)setTimeout/);
 assert.match(life, /finally\{dl\.disabled=imageSaved\}/);
 // While permission is off, every press shows the guidance on the
 // button itself (the toast can hide behind the sheet).
-assert.match(life, /dl\.textContent='⚠ '\+tr\(c,permission\?'imagePermission':'imageFailed'\)/);
-assert.match(life, /permission\?'imagePermission':'imageFailed'/);
+assert.match(life, /dl\.textContent='⚠ '\+tr\(c,errorKey\)/);
+assert.match(life, /message\.startsWith\('photoPermission'\)\?'imagePermission'/);
 
 // iOS build preparation must prove registration + permission description.
 assert.match(prepare, /customClass="HitoikiBridgeController"/);

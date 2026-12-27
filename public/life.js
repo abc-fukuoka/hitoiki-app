@@ -307,7 +307,8 @@
     const nativeMedia=globalThis.hitoikiNative||globalThis.Capacitor?.Plugins?.HitoikiMedia;
     const isIOS=globalThis.Capacitor?.getPlatform?.()==='ios';
     let imageSaved=false;
-    const dl=button(tr(c,nativeMedia?'save':'download'),async()=>{
+    const dl=button(tr(c,nativeMedia||isIOS?'save':'download'),async()=>{
+      if(isIOS&&typeof nativeMedia?.saveImage!=='function'){dl.textContent='⚠ '+tr(c,'imagePluginUnavailable');c.notify?.(tr(c,'imagePluginUnavailable'));return}
       if(!nativeMedia){const a=el('a');a.href=preview.src;a.download='hitoiki.png';a.click();return}
       if(dl.disabled||imageSaved)return;
       dl.disabled=true;
@@ -323,13 +324,18 @@
         c.notify?.(tr(c,'imageSaved'));
         if(!isIOS)setTimeout(()=>{dl.textContent=tr(c,'save')},3000);
       }catch(e){
-        const permission=e?.message==='photoPermission';
+        const message=String(e?.message||e||'');
+        const errorKey=!isIOS?(message==='photoPermission'?'imagePermission':'imageFailed')
+          :message==='photoPermissionRestricted'?'imagePermissionRestricted'
+          :message==='photoPermissionDeniedSettingsFailed'?'imagePermissionSettingsFailed'
+          :message.startsWith('photoPermission')?'imagePermission'
+          :/not implemented|plugin.*unavailable|HitoikiMedia/i.test(message)?'imagePluginUnavailable':'imageFailed';
         // The toast can sit behind this sheet, so on iOS the button
         // itself carries the result. While Photos permission is off,
         // every save press shows this guidance again (and the native
         // side opens Settings); once permitted it never appears.
-        if(isIOS)dl.textContent='⚠ '+tr(c,permission?'imagePermission':'imageFailed');
-        c.notify?.(tr(c,permission?'imagePermission':'imageFailed'));
+        if(isIOS)dl.textContent='⚠ '+tr(c,errorKey);
+        c.notify?.(tr(c,errorKey));
       }
       finally{dl.disabled=imageSaved}
     });
