@@ -1,0 +1,15 @@
+name: Mac screenshot
+on:
+  workflow_dispatch:
+jobs:
+  shot:
+    runs-on: [self-hosted, macbook-neo]
+    timeout-minutes: 10
+    steps:
+      - name: Capture
+        run: |
+          screencapture -x /tmp/mac-screen.png && ls -la /tmp/mac-screen.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-screen
+          path: /tmp/mac-screen.png
