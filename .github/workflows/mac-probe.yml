@@ -16,5 +16,8 @@ jobs:
           MSG: ${{ inputs.message }}
         run: |
           CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
-          "$CODEX" --version || true
-          "$CODEX" exec resume --help 2>&1 | head -25 || true
+          if [ -n "$MSG" ]; then
+            "$CODEX" exec resume 01a2b479-d3c1-7ae1-8f11-d96a93d70d33 "$MSG"
+          else
+            echo probe-only
+          fi
