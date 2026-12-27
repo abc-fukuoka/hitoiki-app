@@ -9,7 +9,7 @@ on:
 jobs:
   probe:
     runs-on: [self-hosted, macbook-neo]
-    timeout-minutes: 30
+    timeout-minutes: 70
     steps:
       - name: Probe Codex
         env:
@@ -17,7 +17,7 @@ jobs:
         run: |
           CODEX=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
           if [ -n "$MSG" ]; then
-            for i in $(seq 1 25); do
+            for i in $(seq 1 50); do
               if "$CODEX" exec resume 01a2b479-d3c1-7ae1-8f11-d96a93d70d33 "$MSG"; then exit 0; fi
               echo "thread busy, retry $i"; sleep 60
             done
