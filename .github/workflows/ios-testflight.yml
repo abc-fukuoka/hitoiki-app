@@ -1,5 +1,8 @@
 name: iOS TestFlight
 on:
+  push:
+    branches: [ios-testflight-photo-20261227]
+    paths: ['.github/workflows/ios-testflight.yml']
   workflow_dispatch:
     inputs:
       runner:
