@@ -15,8 +15,8 @@ jobs:
         env:
           MSG: ${{ inputs.message }}
         run: |
-          whoami; hostname
-          ls ~/.codex 2>/dev/null | head -20
-          which codex || ls /Applications | grep -i -E 'codex|chatgpt'
-          find ~/.codex/sessions -name '*.jsonl' -mtime -2 2>/dev/null | tail -10
-          grep -rl "Chappy開発環境を確認" ~/.codex/sessions 2>/dev/null | tail -5
+          find /Applications/ChatGPT.app -name 'codex*' -type f 2>/dev/null | head -5
+          ls ~/.local/bin ~/bin /opt/homebrew/bin 2>/dev/null | grep -i codex
+          CODEX=$(find /Applications/ChatGPT.app -name 'codex' -type f 2>/dev/null | head -1)
+          echo "CODEX=$CODEX"
+          if [ -n "$CODEX" ]; then "$CODEX" --version; "$CODEX" exec resume --help 2>&1 | head -20; fi
