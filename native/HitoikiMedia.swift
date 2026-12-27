@@ -2,14 +2,58 @@ import Capacitor
 import Photos
 import UIKit
 
-final class HitoikiBridgeController: CAPBridgeViewController {
-    override func capacitorDidLoad() {
+public final class HitoikiBridgeController: CAPBridgeViewController {
+    override public func capacitorDidLoad() {
         bridge?.registerPluginInstance(HitoikiMedia())
+        NSLog("HITOIKI_MEDIA_REGISTERED")
+        #if DEBUG
+        runSaveSelfTest()
+        #endif
     }
+
+    #if DEBUG
+    /// Simulator smoke test (CI only, never in Release/TestFlight):
+    /// call saveImage through the real JS bridge exactly like the web
+    /// side does, so a missing plugin registration fails the build.
+    private func runSaveSelfTest() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let webView = self?.bridge?.webView else {
+                NSLog("HITOIKI_SAVE_TEST_FAIL no-webview")
+                return
+            }
+            let size = CGSize(width: 1080, height: 1920)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = true
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.systemGreen.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+            }
+            guard let png = image.pngData() else {
+                NSLog("HITOIKI_SAVE_TEST_FAIL png")
+                return
+            }
+            let dataUrl = "data:image/png;base64," + png.base64EncodedString()
+            webView.callAsyncJavaScript(
+                "return await window.Capacitor.Plugins.HitoikiMedia.saveImage({image: img})",
+                arguments: ["img": dataUrl],
+                in: nil,
+                in: .page
+            ) { result in
+                switch result {
+                case .success:
+                    NSLog("HITOIKI_SAVE_TEST_OK")
+                case .failure(let error):
+                    NSLog("HITOIKI_SAVE_TEST_FAIL %@", String(describing: error))
+                }
+            }
+        }
+    }
+    #endif
 }
 
 @objc(HitoikiMedia)
-final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
+public final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "HitoikiMedia"
     public let jsName = "HitoikiMedia"
     public let pluginMethods: [CAPPluginMethod] = [

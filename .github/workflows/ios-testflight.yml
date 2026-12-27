@@ -48,6 +48,23 @@ jobs:
                     npm run prepare:ios
           plutil -replace ITSAppUsesNonExemptEncryption -bool false ios/App/App/Info.plist || plutil -insert ITSAppUsesNonExemptEncryption -bool false ios/App/App/Info.plist
           ls ios/App
+      - name: Simulator smoke test (share image save to Photos)
+        run: |
+          XC=$(ls -d /Applications/Xcode_27*.app /Applications/Xcode_26*.app /Applications/Xcode.app 2>/dev/null | grep -v -i beta | sort -V | tail -1); export DEVELOPER_DIR="$XC/Contents/Developer"
+          xcrun simctl list devices available | head -30
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(dev['udid'] for rt,devs in sorted(d.items(),reverse=True) if 'iOS' in rt for dev in devs if dev.get('isAvailable') and 'iPhone' in dev['name']))")
+          echo "simulator $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          if [ -d native/ios/App/App.xcworkspace ]; then PROJ='-workspace native/ios/App/App.xcworkspace'; else PROJ='-project native/ios/App/App.xcodeproj'; fi
+          xcodebuild -quiet $PROJ -scheme App -configuration Debug -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$PWD/build/sim" CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 build
+          APP=$(find build/sim/Build/Products -maxdepth 2 -name 'App.app' | head -1); echo "app $APP"
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl privacy "$UDID" grant photos-add jp.abc.hitoiki || xcrun simctl privacy "$UDID" grant photos jp.abc.hitoiki
+          xcrun simctl launch "$UDID" jp.abc.hitoiki
+          for i in $(seq 1 30); do sleep 2; if xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "HITOIKI_SAVE_TEST"' 2>/dev/null | grep -q HITOIKI_SAVE_TEST_OK; then echo SMOKE_OK; exit 0; fi; done
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'eventMessage CONTAINS "HITOIKI_"' || true
+          echo SMOKE_FAILED; exit 1
       - name: Prepare App Store Connect key
         env:
           APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}

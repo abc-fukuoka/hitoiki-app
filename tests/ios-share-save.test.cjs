@@ -40,4 +40,11 @@ assert.match(prepare, /HitoikiMedia\.swift in Sources/);
 assert.match(prepare, /NSPhotoLibraryAddUsageDescription/);
 assert.match(prepare, /registerPluginInstance\(HitoikiMedia\(\)\)/);
 
+// Capacitor 8 SceneDelegate ignores the storyboard and creates
+// CAPBridgeViewController() directly; prepare must repoint it at our
+// subclass or the plugin is never registered on device.
+assert.match(prepare, /SceneDelegate\.swift/);
+assert.match(prepare, /replace\('CAPBridgeViewController\(\)', 'HitoikiBridgeController\(\)'\)/);
+assert.match(prepare, /grep -q 'HitoikiBridgeController\(\)' ios\/App\/App\/SceneDelegate\.swift/);
+
 console.log('ios-share-save: ok');

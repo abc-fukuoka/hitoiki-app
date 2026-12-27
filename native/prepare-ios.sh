@@ -36,6 +36,17 @@ update(process.argv[2], source => {
 import { existsSync } from 'node:fs';
 if (existsSync('ios/App/Podfile')) update('ios/App/Podfile', source =>
   source.replace(/platform :ios, '[^']+'/, "platform :ios, '15.0'"));
+// Capacitor 8's SceneDelegate creates CAPBridgeViewController()
+// programmatically and ignores Main.storyboard, so patching only the
+// storyboard left HitoikiMedia unregistered (share-image save dead on
+// device, builds 1014-1071). Point the scene at our subclass instead.
+update('ios/App/App/SceneDelegate.swift', source => {
+  if (source.includes('HitoikiBridgeController()')) return source;
+  if (!source.includes('CAPBridgeViewController()')) {
+    throw new Error('Unexpected iOS SceneDelegate template');
+  }
+  return source.replace('CAPBridgeViewController()', 'HitoikiBridgeController()');
+});
 update('ios/App/App/Base.lproj/Main.storyboard', source => {
   if (source.includes('HitoikiBridgeController')) return source;
   const original = 'customClass="CAPBridgeViewController" customModule="Capacitor"';
@@ -60,6 +71,7 @@ update('ios/App/App/Info.plist', source => {
 JS
 # Fail the iOS build rather than ship a build whose share-image save plugin
 # is not actually registered or lacks the photo-library usage description.
+grep -q 'HitoikiBridgeController()' ios/App/App/SceneDelegate.swift
 grep -q 'customClass="HitoikiBridgeController"' ios/App/App/Base.lproj/Main.storyboard
 grep -q 'HitoikiMedia.swift in Sources' "$project"
 grep -q 'NSPhotoLibraryAddUsageDescription' ios/App/App/Info.plist
