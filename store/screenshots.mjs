@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'native', 'web');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const outDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'screenshots');
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -23,7 +23,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise(r => server.listen(8899, '127.0.0.1', r));
 
-const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+const browser = await chromium.launch({ executablePath: '/opt/meta-chromium/chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 
 async function shoot(name, viewport, deviceScaleFactor, actions) {
   const page = await browser.newPage({ viewport, deviceScaleFactor, locale: 'ja-JP' });

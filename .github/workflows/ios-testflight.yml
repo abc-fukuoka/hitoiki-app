@@ -25,6 +25,10 @@ jobs:
       ADMOB_IOS_INTERSTITIAL: ${{ secrets.ADMOB_IOS_INTERSTITIAL }}
       ADMOB_IOS_INTERSTITIAL_VIDEO: ${{ secrets.ADMOB_IOS_INTERSTITIAL_VIDEO }}
       ADMOB_IOS_APPOPEN: ${{ secrets.ADMOB_IOS_APPOPEN }}
+      # Production ads: write-store-config.mjs refuses to build when any
+      # ADMOB_IOS_* / RC_API_KEY_IOS secret is missing or a test ID, so a
+      # TestFlight/App Store build can never silently ship test ads.
+      ADMOB_PRODUCTION: '1'
     steps:
       - uses: actions/checkout@v4
         with:

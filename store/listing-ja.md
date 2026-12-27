@@ -55,8 +55,8 @@
 
 ## サポート情報（設定済み）
 - サポートメール：hitoiki@muse.ai
-- プライバシーポリシーURL：https://abc-fukuoka.github.io/privacy.html
-- サポートURL：https://abc-fukuoka.github.io/privacy.html（お問い合わせ先メールを掲載）
+- プライバシーポリシーURL：https://apps-abc.com/privacy.html
+- サポートURL：https://apps-abc.com/privacy.html（お問い合わせ先メールを掲載）
 
 ## スクリーンショット撮影リスト
 1. ホーム（経過時間・節約額・背景シーン）
@@ -66,7 +66,7 @@
 5. 設定（背景選択）
 
 ## プライバシーポリシーURL（公開済み）
-https://abc-fukuoka.github.io/privacy.html
+https://apps-abc.com/privacy.html
 
 ## サポートメール
 hitoiki@muse.ai
