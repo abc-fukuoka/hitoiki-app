@@ -25,15 +25,20 @@ final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
         return url.scheme == "capacitor" || url.host == "localhost"
     }
 
-    private func image(from value: String) -> UIImage? {
+    private func pngData(from value: String) -> Data? {
         let prefix = "data:image/png;base64,"
-        guard value.hasPrefix(prefix), value.utf8.count <= 7_000_000,
+        guard value.hasPrefix(prefix), value.utf8.count <= 16_777_240,
               let data = Data(base64Encoded: String(value.dropFirst(prefix.count))),
-              data.count <= 5_242_880 else { return nil }
-        return UIImage(data: data)
+              data.count <= 12_582_912 else { return nil }
+        guard data.starts(with: [137,80,78,71,13,10,26,10]), UIImage(data: data) != nil else { return nil }
+        return data
     }
 
     @objc func share(_ call: CAPPluginCall) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { self.share(call) }
+            return
+        }
         guard isAppPage else {
             call.reject("Share sheet unavailable")
             return
@@ -43,7 +48,7 @@ final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
             items.append(text)
         }
         if let value = call.getString("image"), !value.isEmpty {
-            guard let photo = image(from: value) else {
+            guard let data = pngData(from: value), let photo = UIImage(data: data) else {
                 call.reject("Invalid image")
                 return
             }
@@ -75,21 +80,26 @@ final class HitoikiMedia: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func saveImage(_ call: CAPPluginCall) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { self.saveImage(call) }
+            return
+        }
         guard isAppPage else {
             call.reject("Photo library unavailable")
             return
         }
-        guard let value = call.getString("image"), let photo = image(from: value) else {
+        guard let value = call.getString("image"), let data = pngData(from: value) else {
             call.reject("Invalid image")
             return
         }
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
-                call.reject("Photo library permission denied")
+                call.reject("photoPermission")
                 return
             }
             PHPhotoLibrary.shared().performChanges({
-                PHAssetChangeRequest.creationRequestForAsset(from: photo)
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, data: data, options: nil)
             }, completionHandler: { success, error in
                 if success { call.resolve() }
                 else { call.reject(error?.localizedDescription ?? "Image could not be saved") }
