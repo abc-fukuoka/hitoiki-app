@@ -1,0 +1,22 @@
+name: Mac probe
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        description: "Message to send to Codex thread (empty = probe only)"
+        required: false
+        default: ""
+jobs:
+  probe:
+    runs-on: [self-hosted, macbook-neo]
+    timeout-minutes: 30
+    steps:
+      - name: Probe Codex
+        env:
+          MSG: ${{ inputs.message }}
+        run: |
+          whoami; hostname
+          ls ~/.codex 2>/dev/null | head -20
+          which codex || ls /Applications | grep -i -E 'codex|chatgpt'
+          find ~/.codex/sessions -name '*.jsonl' -mtime -2 2>/dev/null | tail -10
+          grep -rl "Chappy開発環境を確認" ~/.codex/sessions 2>/dev/null | tail -5
