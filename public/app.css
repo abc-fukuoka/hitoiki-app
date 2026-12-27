@@ -264,3 +264,5 @@ dialog .sheet,dialog .stack,dialog .field,dialog form {min-width:0;max-width:100
 dialog input,dialog select,dialog textarea {width:100%;max-width:100%;min-width:0}
 dialog p,dialog h2,dialog label {overflow-wrap:anywhere}
 dialog .appsPromoList {overflow-x:auto;touch-action:pan-x pan-y}
+
+.appsPromoUnpublished{opacity:.75}.appsPromoUnpublishedLabel{font-weight:700}

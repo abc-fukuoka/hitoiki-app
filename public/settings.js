@@ -236,15 +236,20 @@
         if(!d.node.open)return;
         list.replaceChildren();
         if(!items.length)list.append(el('p','muted',t('noRecommendedApps')));
+        const promoPlatform=globalThis.Capacitor?.getPlatform?.()||'android';
         for(const app of items){
-          const link=el('a','appsPromoRow');link.href=app.storeUrl;link.target='_blank';link.rel='noopener noreferrer';
-          link.setAttribute('aria-label',t('viewApp')+' · '+app.name);
+          const url=promoPlatform==='ios'?app.iosStoreUrl:app.storeUrl;
+          const link=url?el('a','appsPromoRow'):el('div','appsPromoRow appsPromoUnpublished');
+          if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+            link.setAttribute('aria-label',t('viewApp')+' · '+app.name);}
+          else link.setAttribute('aria-label',app.name+' · '+t('storeUnpublished'));
           if(app.iconUrl){
             const icon=el('img');icon.src=app.iconUrl;icon.alt='';icon.loading='lazy';icon.referrerPolicy='no-referrer';
             icon.addEventListener('error',()=>icon.remove(),{once:true});link.append(icon);
           }
           const text=el('span');text.append(el('strong','',app.name));
           if(app.label)text.append(el('small','',app.label));
+          if(!url)text.append(el('small','appsPromoUnpublishedLabel',(promoPlatform==='ios'?'App Store ':'Google Play ')+t('storeUnpublished')));
           link.append(text);list.append(link);
         }
         updatePromoSummary(items);

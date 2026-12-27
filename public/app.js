@@ -1270,7 +1270,7 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
  const APPS_PROMO_URL='https://apps-abc.com/apps-promo.json';
  const APPS_PROMO_CACHE='hitoiki.apps-promo';
  const APPS_PROMO_PACKAGE='jp.abc.hitoiki';
- const APPS_PROMO_DEFAULT=[{name:'PhotoClean',label:'写真整理アプリ',package:'jp.abc.phototidy',storeUrl:'https://play.google.com/store/apps/details?id=jp.abc.phototidy',iconUrl:'https://apps-abc.com/phototidy-icon.png'}];
+ const APPS_PROMO_DEFAULT=[{name:'PhotoClean',label:'写真整理アプリ',package:'jp.abc.phototidy',storeUrl:'https://play.google.com/store/apps/details?id=jp.abc.phototidy',iosStoreUrl:'',iconUrl:'https://apps-abc.com/phototidy-icon.png'}];
  const APPS_PROMO_REFRESH_MS=60000,APPS_PROMO_TIMEOUT_MS=5000,APPS_PROMO_MAX_BYTES=262144;
  function promoURL(value){
   if(typeof value!=='string'||value.length>2048)return '';
@@ -1283,14 +1283,18 @@ window.addEventListener('keydown',noteUserInteraction,{capture:true});
    if(!row||typeof row!=='object'||Array.isArray(row)||row.enabled===false)continue;
    const name=typeof row.name==='string'?row.name.trim().slice(0,80):'';
    const storeUrl=promoURL(row.storeUrl),iconUrl=promoURL(row.iconUrl);
+   // iPhone opens the App Store, Android opens Google Play. An empty
+   // iosStoreUrl means not yet published on the App Store.
+   let iosStoreUrl=promoURL(row.iosStoreUrl);
+   if(iosStoreUrl&&new URL(iosStoreUrl).hostname!=='apps.apple.com')iosStoreUrl='';
    const packageName=typeof row.package==='string'?row.package.trim().slice(0,160):'';
-   if(!name||!storeUrl)continue;
-   const store=new URL(storeUrl);
-   if(packageName===APPS_PROMO_PACKAGE||store.hostname==='play.google.com'&&store.pathname==='/store/apps/details'&&store.searchParams.get('id')===APPS_PROMO_PACKAGE)continue;
+   if(!name||(!storeUrl&&!iosStoreUrl))continue;
+   const store=storeUrl?new URL(storeUrl):null;
+   if(packageName===APPS_PROMO_PACKAGE||store&&store.hostname==='play.google.com'&&store.pathname==='/store/apps/details'&&store.searchParams.get('id')===APPS_PROMO_PACKAGE)continue;
    const key=packageName||storeUrl;
    if(seen.has(key))continue;seen.add(key);
    const label=typeof row.label==='string'?row.label.trim().slice(0,200):'';
-   items.push({name,label,package:packageName,storeUrl,iconUrl});
+   items.push({name,label,package:packageName,storeUrl,iosStoreUrl,iconUrl});
   }
   return items;
  }

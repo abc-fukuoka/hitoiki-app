@@ -472,7 +472,7 @@
     const identity=promoIdentity(a.url||a.affiliateURL||a.affiliateUrl);
     if(!identity)return false;
     if(OWN_PACKAGES.some(id=>identity==='play:'+id)||OWN_APPLE_IDS.some(id=>identity==='apple:'+id))return true;
-    return promos.some(app=>app&&(promoIdentity(app.storeUrl)===identity||
+    return promos.some(app=>app&&(promoIdentity(app.storeUrl)===identity||promoIdentity(app.iosStoreUrl)===identity||
       (app.package&&identity==='play:'+app.package)));
   }
   function advert(c,a){
@@ -562,10 +562,15 @@
         const section=el('section','appsPromoSection');
         section.append(el('h2','',tr(c,'recommendedApps')));
         const list=el('div','appsPromoList'),cards=[];
+        const promoPlatform=globalThis.Capacitor?.getPlatform?.()||'android';
         for(const app of promos){
-          const url=safeURL(app.storeUrl);if(!url)continue;
-          const link=el('a','appsPromoRow');link.href=url;link.target='_blank';link.rel='noopener noreferrer';
-          link.setAttribute('aria-label',tr(c,'viewApp')+' · '+app.name);
+          // Android -> Google Play, iPhone -> App Store. Empty link for
+          // this platform means unpublished there: show it, do not open.
+          const url=safeURL(promoPlatform==='ios'?app.iosStoreUrl:app.storeUrl);
+          const link=url?el('a','appsPromoRow'):el('div','appsPromoRow appsPromoUnpublished');
+          if(url){link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+            link.setAttribute('aria-label',tr(c,'viewApp')+' · '+app.name);}
+          else link.setAttribute('aria-label',app.name+' · '+tr(c,'storeUnpublished'));
           const iconURL=safeURL(app.iconUrl,true);
           if(iconURL){
             const icon=el('img');icon.alt='';icon.loading='lazy';icon.referrerPolicy='no-referrer';icon.src=iconURL;
@@ -573,6 +578,7 @@
           }
           const text=el('span');text.append(el('strong','',app.name));
           if(app.label)text.append(el('small','',app.label));
+          if(!url)text.append(el('small','appsPromoUnpublishedLabel',(promoPlatform==='ios'?'App Store ':'Google Play ')+tr(c,'storeUnpublished')));
           link.append(text);cards.push(link);
         }
         if(cards.length){

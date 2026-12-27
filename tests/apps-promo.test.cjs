@@ -99,3 +99,14 @@ test('corrupt cache and a cache from another endpoint use the offline fallback',
   const a=await browser({now:NOW,seed:local=>local.setItem(KEY,saved)});assert.deepEqual(names(a),['PhotoClean']);
  }
 });
+test('iOS store link is kept only for apps.apple.com, empty means unpublished',async()=>{
+ const a=await fresh();
+ a.runtime.fetch=async()=>response({apps:[
+  {...photo,iosStoreUrl:'https://apps.apple.com/jp/app/id1234567890'},
+  {...second,iosStoreUrl:'https://example.test/not-apple'}]});
+ await a.app.ctx.refreshAppsPromos(true);
+ const items=a.app.ctx.appsPromos();
+ assert.equal(items[0].iosStoreUrl,'https://apps.apple.com/jp/app/id1234567890');
+ assert.equal(items[1].iosStoreUrl,'');
+ assert.equal(items[0].storeUrl,photo.storeUrl);
+});
